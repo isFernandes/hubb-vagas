@@ -28,6 +28,7 @@ describe('LgpdDeletionWorker', () => {
   beforeEach(async () => {
     const usersRepoMock = {
       findById: jest.fn(),
+      findByAccountId: jest.fn(),
       update: jest.fn(),
       create: jest.fn(),
       findAll: jest.fn(),
@@ -67,15 +68,16 @@ describe('LgpdDeletionWorker', () => {
       const mockUser = {
         id: 'user-1',
         account_id: 'acc-1',
+        name: 'John Doe',
       };
       
-      usersRepo.findById.mockResolvedValue(mockUser);
+      usersRepo.findByAccountId.mockResolvedValue(mockUser);
       usersRepo.update.mockResolvedValue({ ...mockUser, name: 'Usuário Anonimizado' });
       accountsRepo.update.mockResolvedValue({});
 
-      await worker.handleDeletionRequest({ userId: 'user-1' });
+      await worker.handleDeletionRequest({ accountId: 'acc-1' });
 
-      expect(usersRepo.findById).toHaveBeenCalledWith('user-1');
+      expect(usersRepo.findByAccountId).toHaveBeenCalledWith('acc-1');
       
       expect(usersRepo.update).toHaveBeenCalledWith('user-1', {
         name: 'Usuário Anonimizado',
@@ -92,20 +94,41 @@ describe('LgpdDeletionWorker', () => {
     });
 
     it('should do nothing if user is not found', async () => {
-      usersRepo.findById.mockResolvedValue(null);
+      usersRepo.findByAccountId.mockResolvedValue(null);
 
-      await worker.handleDeletionRequest({ userId: 'non-existent' });
+      await worker.handleDeletionRequest({ accountId: 'non-existent' });
 
-      expect(usersRepo.findById).toHaveBeenCalledWith('non-existent');
+      expect(usersRepo.findByAccountId).toHaveBeenCalledWith('non-existent');
       expect(usersRepo.update).not.toHaveBeenCalled();
       expect(accountsRepo.update).not.toHaveBeenCalled();
     });
 
+    it('should bypass user update if already anonymized', async () => {
+      const mockUser = {
+        id: 'user-1',
+        account_id: 'acc-1',
+        name: 'Usuário Anonimizado',
+      };
+      
+      usersRepo.findByAccountId.mockResolvedValue(mockUser);
+      accountsRepo.update.mockResolvedValue({});
+
+      await worker.handleDeletionRequest({ accountId: 'acc-1' });
+
+      expect(usersRepo.update).not.toHaveBeenCalled();
+      
+      expect(accountsRepo.update).toHaveBeenCalledWith('acc-1', {
+        email: 'anonymous-user-1@hubbvagas.com',
+        password: 'ANONYMIZED_PASSWORD_HASH',
+        status: AccountStatus.BANNED,
+      });
+    });
+
     it('should propagate errors from repositories', async () => {
       const error = new Error('DB Error');
-      usersRepo.findById.mockRejectedValue(error);
+      usersRepo.findByAccountId.mockRejectedValue(error);
 
-      await expect(worker.handleDeletionRequest({ userId: 'user-1' }))
+      await expect(worker.handleDeletionRequest({ accountId: 'acc-1' }))
         .rejects.toThrow(error);
     });
   });

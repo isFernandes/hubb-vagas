@@ -33,12 +33,18 @@ export class UsersService {
     return this.usersRepository.remove(id);
   }
 
-  async requestAccountDeletion(userId: string) {
+  async requestAccountDeletion(accountId: string) {
     try {
-      await this.accountsRepository.update(userId, { status: 'SUSPENDED' });
-      this.client.emit('user_deletion_requested', { userId });
+      await this.accountsRepository.update(accountId, { status: 'SUSPENDED' });
     } catch (error) {
-      this.logger.error(`Failed to request account deletion for user ${userId}`, error.stack);
+      this.logger.error(`Failed to suspend account ${accountId} for deletion`, error.stack);
+      throw new InternalServerErrorException('Failed to process account deletion request');
+    }
+
+    try {
+      this.client.emit('user_deletion_requested', { accountId });
+    } catch (error) {
+      this.logger.error(`[CRITICAL] Failed to publish deletion event for account ${accountId}. Manual intervention required.`, error.stack);
       throw new InternalServerErrorException('Failed to process account deletion request');
     }
   }
