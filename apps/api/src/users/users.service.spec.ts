@@ -1,11 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersService } from './users.service';
 import { UsersRepository } from '../repositories/users.repository';
-import { PrismaService } from '../infra/prisma/prisma.service';
+import { AccountsRepository } from '../repositories/accounts.repository';
+import { InternalServerErrorException } from '@nestjs/common';
 
 describe('UsersService', () => {
   let service: UsersService;
-  let mockPrismaService: any;
+  let mockAccountsRepository: any;
   let mockRmqClient: any;
 
   const mockUsersRepository = {
@@ -18,10 +19,8 @@ describe('UsersService', () => {
   };
 
   beforeEach(async () => {
-    mockPrismaService = {
-      account: {
-        update: jest.fn(),
-      },
+    mockAccountsRepository = {
+      update: jest.fn(),
     };
 
     mockRmqClient = {
@@ -36,8 +35,8 @@ describe('UsersService', () => {
           useValue: mockUsersRepository,
         },
         {
-          provide: PrismaService,
-          useValue: mockPrismaService,
+          provide: AccountsRepository,
+          useValue: mockAccountsRepository,
         },
         {
           provide: 'RMQ_CLIENT',
@@ -56,21 +55,30 @@ describe('UsersService', () => {
   describe('requestAccountDeletion', () => {
     it('should update account status to SUSPENDED and emit user_deletion_requested event', async () => {
       const userId = 'user-123';
-      mockPrismaService.account.update.mockResolvedValue({
+      mockAccountsRepository.update.mockResolvedValue({
         id: userId,
         status: 'SUSPENDED',
       });
 
       await service.requestAccountDeletion(userId);
 
-      expect(mockPrismaService.account.update).toHaveBeenCalledWith({
-        where: { id: userId },
-        data: { status: 'SUSPENDED' },
-      });
+      expect(mockAccountsRepository.update).toHaveBeenCalledWith(userId, { status: 'SUSPENDED' });
       expect(mockRmqClient.emit).toHaveBeenCalledWith(
         'user_deletion_requested',
         { userId },
       );
+    });
+
+    it('should throw InternalServerErrorException and log error when repository update fails', async () => {
+      const userId = 'user-123';
+      mockAccountsRepository.update.mockRejectedValue(new Error('Database error'));
+
+      await expect(service.requestAccountDeletion(userId)).rejects.toThrow(
+        InternalServerErrorException,
+      );
+
+      expect(mockAccountsRepository.update).toHaveBeenCalledWith(userId, { status: 'SUSPENDED' });
+      expect(mockRmqClient.emit).not.toHaveBeenCalled();
     });
   });
 });

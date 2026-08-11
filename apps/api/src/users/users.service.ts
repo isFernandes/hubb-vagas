@@ -1,13 +1,15 @@
-import { Injectable, Inject } from '@nestjs/common';
+import { Injectable, Inject, InternalServerErrorException, Logger } from '@nestjs/common';
 import { UsersRepository } from '../repositories/users.repository';
-import { PrismaService } from '../infra/prisma/prisma.service';
+import { AccountsRepository } from '../repositories/accounts.repository';
 import { ClientProxy } from '@nestjs/microservices';
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(
     private readonly usersRepository: UsersRepository,
-    private readonly prisma: PrismaService,
+    private readonly accountsRepository: AccountsRepository,
     @Inject('RMQ_CLIENT') private readonly client: ClientProxy,
   ) {}
 
@@ -32,11 +34,13 @@ export class UsersService {
   }
 
   async requestAccountDeletion(userId: string) {
-    await this.prisma.account.update({
-      where: { id: userId },
-      data: { status: 'SUSPENDED' },
-    });
-    this.client.emit('user_deletion_requested', { userId });
+    try {
+      await this.accountsRepository.update(userId, { status: 'SUSPENDED' });
+      this.client.emit('user_deletion_requested', { userId });
+    } catch (error) {
+      this.logger.error(`Failed to request account deletion for user ${userId}`, error.stack);
+      throw new InternalServerErrorException('Failed to process account deletion request');
+    }
   }
 }
 
