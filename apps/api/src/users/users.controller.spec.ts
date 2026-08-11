@@ -3,6 +3,7 @@ import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 import { UsersRepository } from '../repositories/users.repository';
 import { PrismaService } from '../infra/prisma/prisma.service';
+import { AccountsRepository } from '../repositories/accounts.repository';
 
 describe('UsersController', () => {
   let controller: UsersController;
@@ -27,6 +28,11 @@ describe('UsersController', () => {
     emit: jest.fn(),
   };
 
+
+  const mockAccountsRepository = {
+    update: jest.fn(),
+  };
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [UsersController],
@@ -35,6 +41,10 @@ describe('UsersController', () => {
         {
           provide: UsersRepository,
           useValue: mockUsersRepository,
+        },
+        {
+          provide: AccountsRepository,
+          useValue: mockAccountsRepository,
         },
         {
           provide: PrismaService,

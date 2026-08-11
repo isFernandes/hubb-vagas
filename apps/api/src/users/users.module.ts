@@ -6,10 +6,11 @@ import { PrismaUsersRepository } from '../infra/prisma/prisma-repository/prismaU
 import { AccountsRepository } from 'src/repositories/accounts.repository';
 import { PrismaAccountsRepository } from '../infra/prisma/prisma-repository/prismaAccounts.repository';
 import { MessagingModule } from '../infra/messaging/messaging.module';
+import { LgpdDeletionWorker } from './lgpd-deletion.worker';
 
 @Module({
   imports: [MessagingModule],
-  controllers: [UsersController],
+  controllers: [UsersController, LgpdDeletionWorker],
   providers: [
     UsersService,
     { provide: UsersRepository, useClass: PrismaUsersRepository },
