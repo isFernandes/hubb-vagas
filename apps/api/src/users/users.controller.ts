@@ -57,6 +57,13 @@ export class UsersController {
     return this.usersService.update(id, updateUserDto);
   }
 
+  @Delete('profile')
+  @Roles(Role.User)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  requestAccountDeletion(@Request() req) {
+    return this.usersService.requestAccountDeletion(req.user.id);
+  }
+
   @Delete(':id')
   @Roles(Role.Admin)
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -64,3 +71,4 @@ export class UsersController {
     return this.usersService.remove(id);
   }
 }
+
