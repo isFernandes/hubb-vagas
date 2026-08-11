@@ -40,8 +40,8 @@ export class LgpdDeletionWorker {
       });
       
       this.logger.log(`[LgpdDeletionWorker] User ${user.id} anonymized successfully.`);
-    } catch (error) {
-      this.logger.error(`[LgpdDeletionWorker] Failed to anonymize user with account ${accountId}:`, error.stack);
+    } catch (error: any) {
+      this.logger.error(`[LgpdDeletionWorker] Failed to anonymize user with account ${accountId}:`, error?.stack);
       throw error;
     }
   }

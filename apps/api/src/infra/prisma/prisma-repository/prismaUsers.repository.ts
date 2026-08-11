@@ -18,6 +18,10 @@ export class PrismaUsersRepository implements UsersRepository {
     return this.prisma.user.findUnique({ where: { id } });
   }
 
+  async findByAccountId(accountId: string): Promise<any> {
+    return this.prisma.user.findUnique({ where: { account_id: accountId } });
+  }
+
   async update(id: string, data: any): Promise<any> {
     return this.prisma.user.update({ where: { id }, data });
   }
