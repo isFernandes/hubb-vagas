@@ -17,7 +17,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: { sub: string; email: string; role: string }) {
+  async validate(payload: {
+    sub: string;
+    email: string;
+    role: string;
+    jti?: string;
+  }) {
     let profileId: string | undefined = undefined;
 
     if (payload.role === 'COMPANY') {
@@ -37,6 +42,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       email: payload.email,
       role: payload.role,
       profileId,
+      jti: payload.jti,
     };
   }
 }
