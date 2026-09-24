@@ -1,4 +1,9 @@
-import { Injectable, Inject, InternalServerErrorException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Inject,
+  InternalServerErrorException,
+  Logger,
+} from '@nestjs/common';
 import { UsersRepository } from '../repositories/users.repository';
 import { AccountsRepository } from '../repositories/accounts.repository';
 import { ClientProxy } from '@nestjs/microservices';
@@ -37,16 +42,25 @@ export class UsersService {
     try {
       await this.accountsRepository.update(accountId, { status: 'SUSPENDED' });
     } catch (error: any) {
-      this.logger.error(`Failed to suspend account ${accountId} for deletion`, error?.stack);
-      throw new InternalServerErrorException('Failed to process account deletion request');
+      this.logger.error(
+        `Failed to suspend account ${accountId} for deletion`,
+        error?.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to process account deletion request',
+      );
     }
 
     try {
       this.client.emit('user_deletion_requested', { accountId });
     } catch (error: any) {
-      this.logger.error(`[CRITICAL] Failed to publish deletion event for account ${accountId}. Manual intervention required.`, error?.stack);
-      throw new InternalServerErrorException('Failed to process account deletion request');
+      this.logger.error(
+        `[CRITICAL] Failed to publish deletion event for account ${accountId}. Manual intervention required.`,
+        error?.stack,
+      );
+      throw new InternalServerErrorException(
+        'Failed to process account deletion request',
+      );
     }
   }
 }
-

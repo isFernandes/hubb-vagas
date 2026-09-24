@@ -62,7 +62,9 @@ describe('UsersService', () => {
 
       await service.requestAccountDeletion(accountId);
 
-      expect(mockAccountsRepository.update).toHaveBeenCalledWith(accountId, { status: 'SUSPENDED' });
+      expect(mockAccountsRepository.update).toHaveBeenCalledWith(accountId, {
+        status: 'SUSPENDED',
+      });
       expect(mockRmqClient.emit).toHaveBeenCalledWith(
         'user_deletion_requested',
         { accountId },
@@ -71,20 +73,29 @@ describe('UsersService', () => {
 
     it('should throw InternalServerErrorException and log error when repository update fails', async () => {
       const accountId = 'acc-123';
-      mockAccountsRepository.update.mockRejectedValue(new Error('Database error'));
+      mockAccountsRepository.update.mockRejectedValue(
+        new Error('Database error'),
+      );
 
       await expect(service.requestAccountDeletion(accountId)).rejects.toThrow(
         InternalServerErrorException,
       );
 
-      expect(mockAccountsRepository.update).toHaveBeenCalledWith(accountId, { status: 'SUSPENDED' });
+      expect(mockAccountsRepository.update).toHaveBeenCalledWith(accountId, {
+        status: 'SUSPENDED',
+      });
       expect(mockRmqClient.emit).not.toHaveBeenCalled();
     });
 
     it('should throw InternalServerErrorException when emit fails', async () => {
       const accountId = 'acc-123';
-      mockAccountsRepository.update.mockResolvedValue({ id: accountId, status: 'SUSPENDED' });
-      mockRmqClient.emit.mockImplementation(() => { throw new Error('RabbitMQ error'); });
+      mockAccountsRepository.update.mockResolvedValue({
+        id: accountId,
+        status: 'SUSPENDED',
+      });
+      mockRmqClient.emit.mockImplementation(() => {
+        throw new Error('RabbitMQ error');
+      });
 
       await expect(service.requestAccountDeletion(accountId)).rejects.toThrow(
         InternalServerErrorException,
@@ -92,4 +103,3 @@ describe('UsersService', () => {
     });
   });
 });
-

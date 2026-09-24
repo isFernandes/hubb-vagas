@@ -19,4 +19,3 @@ import { LgpdDeletionWorker } from './lgpd-deletion.worker';
   exports: [UsersService],
 })
 export class UsersModule {}
-

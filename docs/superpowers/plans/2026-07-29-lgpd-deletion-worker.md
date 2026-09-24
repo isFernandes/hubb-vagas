@@ -22,7 +22,7 @@
 - Consumes: `DELETE /users/profile`
 - Produces: Emits `user_deletion_requested` message.
 
-- [ ] **Step 1: Write service update**
+- [x] **Step 1: Write service update**
 
 ```typescript
 async requestAccountDeletion(userId: string) {
@@ -34,7 +34,7 @@ async requestAccountDeletion(userId: string) {
 }
 ```
 
-- [ ] **Step 2: Commit**
+- [x] **Step 2: Commit**
 
 ```bash
 git commit -am "feat: implement deletion request trigger and event publisher"
@@ -52,7 +52,7 @@ git commit -am "feat: implement deletion request trigger and event publisher"
 - Consumes: `user_deletion_requested` event.
 - Produces: Anonymized database records.
 
-- [ ] **Step 1: Implement worker logic**
+- [x] **Step 1: Implement worker logic**
 
 Create `apps/api/src/users/lgpd-deletion.worker.ts`:
 ```typescript
@@ -79,7 +79,7 @@ async handleDeletionRequest(@Payload() data: { userId: string }) {
 }
 ```
 
-- [ ] **Step 2: Commit**
+- [x] **Step 2: Commit**
 
 ```bash
 git add apps/api/src/users/lgpd-deletion.worker.ts

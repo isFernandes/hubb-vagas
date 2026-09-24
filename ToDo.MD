@@ -119,7 +119,7 @@
 ## Improvements (Melhorias Contínuas)
 
 ### 1. Segurança, Compliance e LGPD
-- [ ] Worker de Exclusão (LGPD): Fluxo de anonimização de dados caso o usuário exerça o "direito ao esquecimento".
+- [x] Worker de Exclusão (LGPD): Fluxo de anonimização de dados caso o usuário exerça o "direito ao esquecimento".
 - [ ] Controle de Sessões Ativas: Painel de segurança para visualizar conexões logadas e revogar tokens JWT no Redis remotamente.
 
 ### 2. Inteligência, Matching e Triagem

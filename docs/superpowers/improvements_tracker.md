@@ -8,7 +8,7 @@ Este tracker gerencia a execução e o progresso das melhorias contínuas planej
 
 ### 🟢 Fase 1: Quick Wins & Valor Imediato (Maior WSJF)
 
-- [ ] **[1] Melhoria 1.1: Worker de Exclusão (LGPD)**
+- [x] **[1] Melhoria 1.1: Worker de Exclusão (LGPD)**
   - *Descrição:* Fluxo de exclusão e anonimização de perfil e dados pessoais sob demanda.
   - *Design Spec:* [2026-07-29-lgpd-deletion-worker-design.md](file:///C:/Users/User/Desktop/projects/hubb-vagas/docs/superpowers/specs/2026-07-29-lgpd-deletion-worker-design.md)
   - *Plano:* [2026-07-29-lgpd-deletion-worker.md](file:///C:/Users/User/Desktop/projects/hubb-vagas/docs/superpowers/plans/2026-07-29-lgpd-deletion-worker.md)

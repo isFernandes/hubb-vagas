@@ -8,7 +8,7 @@ describe('LgpdDeletionWorker', () => {
   let worker: LgpdDeletionWorker;
   let usersRepo: jest.Mocked<UsersRepository>;
   let accountsRepo: jest.Mocked<AccountsRepository>;
-  
+
   let consoleLogSpy: jest.SpyInstance;
   let consoleWarnSpy: jest.SpyInstance;
   let consoleErrorSpy: jest.SpyInstance;
@@ -34,7 +34,7 @@ describe('LgpdDeletionWorker', () => {
       findAll: jest.fn(),
       remove: jest.fn(),
     };
-    
+
     const accountsRepoMock = {
       update: jest.fn(),
       create: jest.fn(),
@@ -55,8 +55,8 @@ describe('LgpdDeletionWorker', () => {
     }).compile();
 
     worker = module.get<LgpdDeletionWorker>(LgpdDeletionWorker);
-    usersRepo = module.get(UsersRepository) as any;
-    accountsRepo = module.get(AccountsRepository) as any;
+    usersRepo = module.get(UsersRepository);
+    accountsRepo = module.get(AccountsRepository);
   });
 
   it('should be defined', () => {
@@ -70,15 +70,18 @@ describe('LgpdDeletionWorker', () => {
         account_id: 'acc-1',
         name: 'John Doe',
       };
-      
+
       usersRepo.findByAccountId.mockResolvedValue(mockUser);
-      usersRepo.update.mockResolvedValue({ ...mockUser, name: 'Usuário Anonimizado' });
+      usersRepo.update.mockResolvedValue({
+        ...mockUser,
+        name: 'Usuário Anonimizado',
+      });
       accountsRepo.update.mockResolvedValue({});
 
       await worker.handleDeletionRequest({ accountId: 'acc-1' });
 
       expect(usersRepo.findByAccountId).toHaveBeenCalledWith('acc-1');
-      
+
       expect(usersRepo.update).toHaveBeenCalledWith('user-1', {
         name: 'Usuário Anonimizado',
         cpf: null,
@@ -109,14 +112,14 @@ describe('LgpdDeletionWorker', () => {
         account_id: 'acc-1',
         name: 'Usuário Anonimizado',
       };
-      
+
       usersRepo.findByAccountId.mockResolvedValue(mockUser);
       accountsRepo.update.mockResolvedValue({});
 
       await worker.handleDeletionRequest({ accountId: 'acc-1' });
 
       expect(usersRepo.update).not.toHaveBeenCalled();
-      
+
       expect(accountsRepo.update).toHaveBeenCalledWith('acc-1', {
         email: 'anonymous-user-1@hubbvagas.com',
         password: 'ANONYMIZED_PASSWORD_HASH',
@@ -128,8 +131,9 @@ describe('LgpdDeletionWorker', () => {
       const error = new Error('DB Error');
       usersRepo.findByAccountId.mockRejectedValue(error);
 
-      await expect(worker.handleDeletionRequest({ accountId: 'acc-1' }))
-        .rejects.toThrow(error);
+      await expect(
+        worker.handleDeletionRequest({ accountId: 'acc-1' }),
+      ).rejects.toThrow(error);
     });
   });
 });

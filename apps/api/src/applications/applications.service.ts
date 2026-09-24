@@ -168,11 +168,18 @@ export class ApplicationsService {
     }
 
     if (application.userId !== userId) {
-      throw new ForbiddenException('Você não tem permissão para cancelar esta candidatura');
+      throw new ForbiddenException(
+        'Você não tem permissão para cancelar esta candidatura',
+      );
     }
 
-    if (application.status === 'CANCELLED' || application.status === 'REJECTED') {
-      throw new BadRequestException('Esta candidatura já foi cancelada ou rejeitada');
+    if (
+      application.status === 'CANCELLED' ||
+      application.status === 'REJECTED'
+    ) {
+      throw new BadRequestException(
+        'Esta candidatura já foi cancelada ou rejeitada',
+      );
     }
 
     const wasApproved = application.status === 'APPROVED';
@@ -219,7 +226,10 @@ export class ApplicationsService {
     try {
       await this.redis.del(`job:detail:${application.jobId}`);
     } catch (e) {
-      console.error(`[Redis Error] Failed to invalidate cache for job:detail:${application.jobId}`, e);
+      console.error(
+        `[Redis Error] Failed to invalidate cache for job:detail:${application.jobId}`,
+        e,
+      );
     }
 
     return updated;

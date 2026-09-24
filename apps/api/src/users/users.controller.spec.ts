@@ -28,7 +28,6 @@ describe('UsersController', () => {
     emit: jest.fn(),
   };
 
-
   const mockAccountsRepository = {
     update: jest.fn(),
   };
@@ -69,7 +68,7 @@ describe('UsersController', () => {
     it('should call usersService.requestAccountDeletion with req.user.id', async () => {
       const spy = jest
         .spyOn(usersService, 'requestAccountDeletion')
-        .mockResolvedValue(undefined as any);
+        .mockResolvedValue(undefined);
       const req = { user: { id: 'account-123' } };
 
       await controller.requestAccountDeletion(req);
@@ -78,4 +77,3 @@ describe('UsersController', () => {
     });
   });
 });
-
