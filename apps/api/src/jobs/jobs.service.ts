@@ -362,19 +362,48 @@ export class JobsService {
 
     const config = await this.prisma.globalConfig.findFirst();
     const minPrice = config ? config.minimumJobPriceCents : 5000;
+    const feePct = config ? config.platformFeePercentage : 10.0;
     const price = job.paymentAmountCents
       ? job.paymentAmountCents / 100
       : minPrice / 100;
+    const totalAmountCents = Math.round(price * 100);
+    const feeCents = Math.round((totalAmountCents * feePct) / 100);
 
-    const initPoint = await this.paymentsService.createPreference(
+    if (typeof this.prisma.transaction?.findFirst === 'function') {
+      const existingPending = await this.prisma.transaction.findFirst({
+        where: { jobId, applicationId: appId, status: 'PENDING' },
+      });
+      if (!existingPending && typeof this.prisma.transaction?.create === 'function') {
+        await this.prisma.transaction.create({
+          data: {
+            jobId,
+            applicationId: appId,
+            amountCents: totalAmountCents,
+            feeCents,
+            status: 'PENDING',
+          },
+        });
+      }
+    }
+
+    const preference = await this.paymentsService.createPreference(
       jobId,
       appId,
       price,
+      job.title,
     );
+
+    if (typeof preference === 'string') {
+      return {
+        checkoutRequired: true,
+        init_point: preference,
+        checkoutUrl: preference,
+      };
+    }
 
     return {
       checkoutRequired: true,
-      init_point: initPoint,
+      ...preference,
     };
   }
 }

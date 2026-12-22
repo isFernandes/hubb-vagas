@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 import { ReviewModal } from '@/components/ReviewModal';
 import { ReportModal } from '@/components/ReportModal';
 import { DisputeModal } from '@/components/DisputeModal';
+import { CheckoutModal } from '@/components/CheckoutModal';
 
 const statusLabels: Record<string, string> = {
   DRAFT: 'Rascunho',
@@ -50,6 +51,12 @@ export default function JobDetails() {
   const [reportedAccountId, setReportedAccountId] = useState<string>('');
   const [isDisputeOpen, setIsDisputeOpen] = useState(false);
   const [disputedTransactionId, setDisputedTransactionId] = useState<string>('');
+  const [checkoutData, setCheckoutData] = useState<{
+    preferenceId: string;
+    checkoutUrl: string;
+    publicKey?: string;
+    sandbox?: boolean;
+  } | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editDescription, setEditDescription] = useState('');
@@ -71,9 +78,14 @@ export default function JobDetails() {
       return data;
     },
     onSuccess: (data) => {
-      if (data.checkoutRequired && data.init_point) {
-        toast.success('Redirecionando para o pagamento...');
-        window.location.href = data.init_point;
+      const checkoutUrl = data.checkoutUrl || data.init_point || data.sandbox_init_point;
+      if (data.checkoutRequired && checkoutUrl) {
+        setCheckoutData({
+          preferenceId: data.preferenceId || '',
+          checkoutUrl,
+          publicKey: data.publicKey,
+          sandbox: data.sandbox,
+        });
       } else {
         toast.success('Candidato aprovado com sucesso!');
         queryClient.invalidateQueries({ queryKey: ['job-details', id] });
@@ -419,6 +431,15 @@ export default function JobDetails() {
         <DisputeModal
           transactionId={disputedTransactionId}
           onClose={() => setIsDisputeOpen(false)}
+        />
+      )}
+      {checkoutData && (
+        <CheckoutModal
+          preferenceId={checkoutData.preferenceId}
+          checkoutUrl={checkoutData.checkoutUrl}
+          publicKey={checkoutData.publicKey}
+          sandbox={checkoutData.sandbox}
+          onClose={() => setCheckoutData(null)}
         />
       )}
     </div>

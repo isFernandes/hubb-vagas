@@ -1,4 +1,5 @@
-import { Injectable, Inject, Logger } from '@nestjs/common';
+import { Injectable, Inject, Logger, Optional } from '@nestjs/common';
+import { TracerService } from '@nestjs/observe';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { ClientProxy } from '@nestjs/microservices';
 import { Redis } from 'ioredis';
@@ -13,6 +14,7 @@ export class JobExpirationWorker {
     private readonly prisma: PrismaService,
     @Inject('RMQ_CLIENT') private readonly client: ClientProxy,
     @Inject('REDIS_CLIENT') private readonly redis: Redis,
+    @Optional() private readonly tracer?: TracerService,
   ) {}
 
   @Cron(CronExpression.EVERY_5_MINUTES)
@@ -81,6 +83,13 @@ export class JobExpirationWorker {
       }
     }
 
+    if (closedCount > 0) {
+      this.tracer
+        ?.counter('hubb.jobs.closed_expired', {
+          description: 'Jobs closed automatically by expiration',
+        })
+        .increment(closedCount);
+    }
     this.logger.log(`Expired ${closedCount} job(s).`);
     return closedCount;
   }

@@ -1,4 +1,5 @@
-import { Controller, Inject, Logger } from '@nestjs/common';
+import { Controller, Inject, Logger, Optional } from '@nestjs/common';
+import { TracerService } from '@nestjs/observe';
 import {
   Ctx,
   EventPattern,
@@ -26,6 +27,7 @@ export class JobClosureWorker {
     private readonly prisma: PrismaService,
     @Inject('RMQ_CLIENT') private readonly client: ClientProxy,
     @Inject('REDIS_CLIENT') private readonly redis: Redis,
+    @Optional() private readonly tracer?: TracerService,
   ) {}
 
   private async invalidateCaches(jobId: string) {
@@ -53,6 +55,11 @@ export class JobClosureWorker {
 
     const jobLockToken = await this.lockService.acquireLock(jobLockKey, 30);
     if (!jobLockToken) {
+      this.tracer
+        ?.counter('hubb.jobs.lock_contention', {
+          description: 'Redis distributed lock contentions while closing jobs',
+        })
+        .increment();
       this.logger.warn(
         `[JobClosureWorker] Job ${jobId} is already locked. Requeuing.`,
       );
@@ -63,7 +70,11 @@ export class JobClosureWorker {
     let userLockToken: string | null = null;
 
     try {
-      const job = await this.jobsRepository.findById(jobId);
+      const runLocked = async (span?: {
+        addTags: (tags: Record<string, string | number | boolean>) => unknown;
+      }) => {
+        span?.addTags({ jobId, appId });
+        const job = await this.jobsRepository.findById(jobId);
       if (!job || job.status !== JobStatus.PUBLISHED) {
         ackMessage(context);
         return;
@@ -96,6 +107,11 @@ export class JobClosureWorker {
       userLockKey = `user-lock:${targetApp.userId}`;
       userLockToken = await this.lockService.acquireLock(userLockKey, 30);
       if (!userLockToken) {
+        this.tracer
+          ?.counter('hubb.jobs.lock_contention', {
+            description: 'Redis distributed lock contentions while closing jobs',
+          })
+          .increment();
         this.logger.warn(
           `[JobClosureWorker] User ${targetApp.userId} is currently locked. Requeuing.`,
         );
@@ -138,6 +154,11 @@ export class JobClosureWorker {
             where: { id: appId },
             data: { status: 'REJECTED' },
           });
+          this.tracer
+            ?.counter('hubb.applications.conflict_rejected', {
+              description: 'Applications rejected due to schedule conflict',
+            })
+            .increment();
           await this.invalidateCaches(jobId);
           this.logger.log(
             `[JobClosureWorker] Application ${appId} was rejected due to an overlapping APPROVED job.`,
@@ -227,6 +248,11 @@ export class JobClosureWorker {
         });
 
         await this.invalidateCaches(jobId);
+        this.tracer
+          ?.counter('hubb.jobs.closed_hired', {
+            description: 'Jobs closed by hiring a qualified candidate',
+          })
+          .increment();
         this.logger.log(`[JobClosureWorker] Job ${jobId} successfully closed.`);
       } else {
         await this.prisma.application.update({
@@ -296,7 +322,14 @@ export class JobClosureWorker {
           }
         }
       }
-      ackMessage(context);
+        ackMessage(context);
+      };
+
+      if (this.tracer) {
+        await this.tracer.createSpan('jobs.distributed_lock.close', runLocked);
+      } else {
+        await runLocked();
+      }
     } catch (e) {
       this.logger.error(
         `[JobClosureWorker] Error closing job ${jobId}`,

@@ -12,6 +12,7 @@ import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
 import { Roles } from '../decorators/roles.decorator';
 import { Role } from '../decorators/role.enum';
+import { Objective } from '@nestjs/observe';
 import { ZodValidationPipe } from '../infra/pipes/zod-validation.pipe';
 import { ApplicationsService } from './applications.service';
 import {
@@ -24,6 +25,7 @@ export class ApplicationsController {
   constructor(private readonly applicationsService: ApplicationsService) {}
 
   @Post()
+  @Objective({ availability: 99.5, latency: { underMs: 800, target: 99 } })
   @Roles(Role.User)
   @UseGuards(JwtAuthGuard, RolesGuard)
   create(

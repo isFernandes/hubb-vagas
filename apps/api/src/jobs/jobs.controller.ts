@@ -18,6 +18,7 @@ import { OptionalJwtAuthGuard } from '../guards/optional-jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
 import { Roles } from '../decorators/roles.decorator';
 import { Role } from '../decorators/role.enum';
+import { Objective } from '@nestjs/observe';
 import { ZodValidationPipe } from '../infra/pipes/zod-validation.pipe';
 import { JobStatus } from '../infra/prisma/generated/client';
 
@@ -40,6 +41,7 @@ export class JobsController {
   }
 
   @Get()
+  @Objective({ availability: 99.9, latency: { underMs: 500, target: 99 } })
   @UseGuards(OptionalJwtAuthGuard)
   async findAll(
     @Query('location') location?: string,
@@ -73,6 +75,7 @@ export class JobsController {
   }
 
   @Get(':id')
+  @Objective({ availability: 99.9, latency: { underMs: 300, target: 99 } })
   @UseGuards(OptionalJwtAuthGuard)
   findOne(@Param('id') id: string, @Request() req?) {
     return this.jobsService.findOne(id, req?.user);

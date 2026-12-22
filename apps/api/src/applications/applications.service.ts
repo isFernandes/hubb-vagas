@@ -3,7 +3,9 @@ import {
   BadRequestException,
   NotFoundException,
   Inject,
+  Optional,
 } from '@nestjs/common';
+import { TracerService } from '@nestjs/observe';
 import { ApplicationsRepository } from '../repositories/applications.repository';
 import { JobsRepository } from '../repositories/jobs.repository';
 import { JobStatus } from '../infra/prisma/generated/client';
@@ -24,88 +26,104 @@ export class ApplicationsService {
     @Inject('RMQ_CLIENT') private readonly client: ClientProxy,
     @Inject('REDIS_CLIENT') private readonly redis: Redis,
     private readonly standbyPromotionService: StandbyPromotionService,
+    @Optional() private readonly tracer?: TracerService,
   ) {}
 
   async apply(jobId: string, userId: string) {
-    if (!userId) {
-      throw new BadRequestException(
-        'Usuário não possui perfil de candidato ativo',
-      );
-    }
+    const run = async (span?: {
+      addTags: (tags: Record<string, string | number | boolean>) => unknown;
+    }) => {
+      span?.addTags({ jobId });
+      if (!userId) {
+        throw new BadRequestException(
+          'Usuário não possui perfil de candidato ativo',
+        );
+      }
 
-    const job = await this.jobsRepository.findById(jobId);
-    if (!job) {
-      throw new NotFoundException('Vaga não encontrada');
-    }
+      const job = await this.jobsRepository.findById(jobId);
+      if (!job) {
+        throw new NotFoundException('Vaga não encontrada');
+      }
 
-    if (job.status !== JobStatus.PUBLISHED) {
-      throw new BadRequestException(
-        'Não é possível candidatar-se a uma vaga que não está publicada',
-      );
-    }
+      if (job.status !== JobStatus.PUBLISHED) {
+        throw new BadRequestException(
+          'Não é possível candidatar-se a uma vaga que não está publicada',
+        );
+      }
 
-    if (job.expiresAt && new Date(job.expiresAt) <= new Date()) {
-      throw new BadRequestException(
-        'Esta vaga já expirou e não aceita mais candidaturas.',
-      );
-    }
+      if (job.expiresAt && new Date(job.expiresAt) <= new Date()) {
+        throw new BadRequestException(
+          'Esta vaga já expirou e não aceita mais candidaturas.',
+        );
+      }
 
-    const existingApplication =
-      await this.applicationsRepository.findByUserAndJob(userId, jobId);
-    if (existingApplication) {
-      throw new BadRequestException('Você já se candidatou a esta vaga');
-    }
+      const existingApplication =
+        await this.applicationsRepository.findByUserAndJob(userId, jobId);
+      if (existingApplication) {
+        throw new BadRequestException('Você já se candidatou a esta vaga');
+      }
 
-    if (job.executionDate && job.durationHours) {
-      const targetStart = job.executionDate.getTime();
-      const targetEnd = targetStart + job.durationHours * 60 * 60 * 1000;
+      if (job.executionDate && job.durationHours) {
+        const targetStart = job.executionDate.getTime();
+        const targetEnd = targetStart + job.durationHours * 60 * 60 * 1000;
 
-      const overlappingApps = await this.prisma.application.findMany({
-        where: {
-          userId,
-          status: 'APPROVED',
-          job: {
-            executionDate: { not: null },
-            durationHours: { not: null },
+        const overlappingApps = await this.prisma.application.findMany({
+          where: {
+            userId,
+            status: 'APPROVED',
+            job: {
+              executionDate: { not: null },
+              durationHours: { not: null },
+            },
           },
-        },
-        include: { job: true },
-      });
+          include: { job: true },
+        });
 
-      for (const app of overlappingApps) {
-        if (!app.job.executionDate || !app.job.durationHours) continue;
-        const appStart = app.job.executionDate.getTime();
-        const appEnd = appStart + app.job.durationHours * 60 * 60 * 1000;
+        for (const app of overlappingApps) {
+          if (!app.job.executionDate || !app.job.durationHours) continue;
+          const appStart = app.job.executionDate.getTime();
+          const appEnd = appStart + app.job.durationHours * 60 * 60 * 1000;
 
-        if (hasTimeConflict(targetStart, targetEnd, appStart, appEnd)) {
-          throw new BadRequestException(
-            'Conflito de agenda: você já possui um bico aprovado neste horário (respeitando o intervalo mínimo de 1 hora).',
-          );
+          if (hasTimeConflict(targetStart, targetEnd, appStart, appEnd)) {
+            throw new BadRequestException(
+              'Conflito de agenda: você já possui um bico aprovado neste horário (respeitando o intervalo mínimo de 1 hora).',
+            );
+          }
         }
       }
-    }
 
-    const application = await this.applicationsRepository.create({
-      userId,
-      jobId,
-    });
+      const application = await this.applicationsRepository.create({
+        userId,
+        jobId,
+      });
 
-    this.client.emit('application_created', {
-      applicationId: application.id,
-      jobId,
-      userId,
-    });
+      this.tracer
+        ?.counter('hubb.applications.created', {
+          description: 'Total job applications created',
+        })
+        .increment();
 
-    try {
-      await this.redis.del(`job:detail:${jobId}`);
-    } catch (e) {
-      console.error(
-        `[Redis Error] Failed to invalidate cache for job:detail:${jobId}`,
-        e,
-      );
-    }
+      this.client.emit('application_created', {
+        applicationId: application.id,
+        jobId,
+        userId,
+      });
 
-    return application;
+      try {
+        await this.redis.del(`job:detail:${jobId}`);
+      } catch (e) {
+        console.error(
+          `[Redis Error] Failed to invalidate cache for job:detail:${jobId}`,
+          e,
+        );
+      }
+
+      return application;
+    };
+
+    return this.tracer
+      ? this.tracer.createSpan('applications.apply', run)
+      : run();
   }
 
   async checkConflicts(

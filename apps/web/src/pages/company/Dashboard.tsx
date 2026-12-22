@@ -22,6 +22,10 @@ export default function Dashboard() {
       toast.error('O pagamento foi recusado ou cancelado. A contratação não pôde ser concluída.');
       searchParams.delete('payment');
       setSearchParams(searchParams);
+    } else if (payment === 'pending') {
+      toast.info('Pagamento em processamento. A contratação será confirmada assim que o Mercado Pago aprovar.');
+      searchParams.delete('payment');
+      setSearchParams(searchParams);
     }
   }, [searchParams, setSearchParams]);
 

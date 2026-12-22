@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { observe } from '@/lib/observe';
 
 export interface User {
   id: string;
@@ -48,6 +49,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     [navigate, queryClient],
   );
+
+  useEffect(() => {
+    observe.setUser(user ? { id: user.id } : null);
+  }, [user]);
 
   useEffect(() => {
     const handleUnauthorized = () => {

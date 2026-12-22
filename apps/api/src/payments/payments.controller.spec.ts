@@ -33,6 +33,9 @@ describe('PaymentsController', () => {
             transaction: {
               upsert: vi.fn(),
               findUnique: vi.fn().mockResolvedValue(null),
+              findFirst: vi.fn().mockResolvedValue(null),
+              update: vi.fn(),
+              updateMany: vi.fn(),
             },
           },
         },
@@ -116,7 +119,7 @@ describe('PaymentsController', () => {
 
       expect(prismaService.transaction.upsert).toHaveBeenCalledWith({
         where: { paymentId: 'payment-123' },
-        update: {},
+        update: { status: 'APPROVED', amountCents: 10000, feeCents: 1500 },
         create: {
           jobId: 'job-123',
           applicationId: 'app-456',
@@ -126,6 +129,68 @@ describe('PaymentsController', () => {
           paymentId: 'payment-123',
         },
       });
+    });
+
+    it('should mark transaction as PENDING without emitting approval when payment is pending', async () => {
+      vi.spyOn(paymentsService, 'verifyPayment').mockResolvedValue({
+        approved: false,
+        jobId: 'job-123',
+        appId: 'app-456',
+        amountCents: 10000,
+        status: 'pending',
+      });
+      vi.spyOn(prismaService.job, 'findUnique').mockResolvedValue({
+        id: 'job-123',
+        companyId: 'company-789',
+        paymentAmountCents: 10000,
+      } as any);
+
+      const result = await controller.handleWebhook({
+        type: 'payment',
+        data: { id: 'payment-pend-1' },
+      });
+
+      expect(rmqClientEmit).not.toHaveBeenCalled();
+      expect(result).toEqual({ received: true, status: 'PENDING' });
+    });
+
+    it('should mark transaction as REFUNDED when webhook reports refunded', async () => {
+      vi.spyOn(paymentsService, 'verifyPayment').mockResolvedValue({
+        approved: false,
+        jobId: 'job-123',
+        appId: 'app-456',
+        amountCents: 10000,
+        status: 'refunded',
+      });
+
+      const result = await controller.handleWebhook({
+        type: 'payment',
+        data: { id: 'payment-ref-1' },
+      });
+
+      expect(prismaService.transaction.updateMany).toHaveBeenCalledWith({
+        where: { paymentId: 'payment-ref-1' },
+        data: { status: 'REFUNDED' },
+      });
+      expect(result).toEqual({ received: true, status: 'REFUNDED' });
+    });
+
+    it('should ignore rejected payments without emitting approval', async () => {
+      vi.spyOn(paymentsService, 'verifyPayment').mockResolvedValue({
+        approved: false,
+        jobId: 'job-123',
+        appId: 'app-456',
+        amountCents: 10000,
+        status: 'rejected',
+      });
+
+      const result = await controller.handleWebhook({
+        type: 'payment',
+        data: { id: 'payment-rej-1' },
+      });
+
+      expect(rmqClientEmit).not.toHaveBeenCalled();
+      expect(result).toEqual({ received: true, status: 'rejected' });
     });
 
     it('should skip duplicate approved webhook without re-emitting application_approved', async () => {
