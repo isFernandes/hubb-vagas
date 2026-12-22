@@ -14,6 +14,7 @@ import { JobsService } from './jobs.service';
 import { type CreateJobDto, createJobSchema } from './dto/create-job.dto';
 import { type UpdateJobDto, updateJobSchema } from './dto/update-job.dto';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from '../guards/optional-jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
 import { Roles } from '../decorators/roles.decorator';
 import { Role } from '../decorators/role.enum';
@@ -39,6 +40,7 @@ export class JobsController {
   }
 
   @Get()
+  @UseGuards(OptionalJwtAuthGuard)
   async findAll(
     @Query('location') location?: string,
     @Query('contractType') contractType?: string,
@@ -51,23 +53,11 @@ export class JobsController {
   ) {
     let status: JobStatus | undefined = JobStatus.PUBLISHED; // default for Candidates / User
 
-    const authHeader = req?.headers?.authorization;
-    if (authHeader) {
-      try {
-        const token = authHeader.split(' ')[1];
-        if (token) {
-          const payloadBase64 = token.split('.')[1];
-          const payloadJson = Buffer.from(payloadBase64, 'base64').toString(
-            'ascii',
-          );
-          const payload = JSON.parse(payloadJson);
-          if (payload.role === 'COMPANY' || payload.role === 'ADMIN') {
-            status = undefined; // Do not force PUBLISHED status for company/admin
-          }
-        }
-      } catch {
-        // ignore decoding errors
-      }
+    if (
+      req?.user?.role === Role.Company ||
+      req?.user?.role === Role.Admin
+    ) {
+      status = undefined; // Do not force PUBLISHED status for verified company/admin
     }
 
     return this.jobsService.findAll({
@@ -83,8 +73,9 @@ export class JobsController {
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.jobsService.findOne(id);
+  @UseGuards(OptionalJwtAuthGuard)
+  findOne(@Param('id') id: string, @Request() req?) {
+    return this.jobsService.findOne(id, req?.user);
   }
 
   @Patch(':id')

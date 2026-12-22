@@ -1,59 +1,61 @@
-import { render, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import JobDetailsCandidate from './JobDetailsCandidate';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
 
 vi.mock('@/lib/api', () => ({
-  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+  api: { get: vi.fn(), post: vi.fn() },
 }));
 
-describe('JobDetailsCandidate Component', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
-  it('renders and interacts to maximize coverage', async () => {
-    (api.get as any).mockResolvedValue({ data: { data: [{ id: '1', title: 'test', name: 'test', role: 'USER', email: 'test@t.com', status: 'ACTIVE', type: 'JOB', targetType: 'JOB' }], totalPages: 1, totalJobs: 5, totalApplications: 10, interviewsScheduled: 0, recentApplications: [], recentJobs: [] } });
-    (api.post as any).mockResolvedValue({ data: { id: '1' } });
-    (api.put as any).mockResolvedValue({ data: { id: '1' } });
-    (api.patch as any).mockResolvedValue({ data: { id: '1' } });
-    (api.delete as any).mockResolvedValue({ data: { id: '1' } });
+describe('JobDetailsCandidate Page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.setItem('@HubbVagas:token', 'tok');
+    localStorage.setItem(
+      '@HubbVagas:user',
+      JSON.stringify({ id: '1', email: 'cand@test.com', role: 'USER', profileId: 'u1' }),
+    );
+  });
 
+  it('hides apply button when job is not PUBLISHED', async () => {
+    (api.get as any).mockResolvedValueOnce({
+      data: {
+        id: 'job-closed',
+        title: 'Vaga Encerrada',
+        description: 'Desc',
+        requirements: 'Req',
+        location: 'SP',
+        contractType: 'Diária',
+        expiresAt: new Date().toISOString(),
+        positionsAvailable: 1,
+        status: 'CLOSED_EXPIRED',
+        paymentAmountCents: 15000,
+        applications: [],
+        approvedCount: 0,
+      },
+    });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { container } = render(
+
+    render(
       <QueryClientProvider client={qc}>
-        <BrowserRouter>
+        <MemoryRouter initialEntries={['/jobs/job-closed']}>
           <AuthProvider>
-            <JobDetailsCandidate />
+            <Routes>
+              <Route path="/jobs/:id" element={<JobDetailsCandidate />} />
+            </Routes>
           </AuthProvider>
-        </BrowserRouter>
-      </QueryClientProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
-    // Initial wait
-    await waitFor(() => expect(true).toBe(true));
-
-    const inputs = container.querySelectorAll('input');
-    inputs.forEach(input => {
-        try { fireEvent.change(input, { target: { value: 'test@example.com' } }); } catch(e) {}
+    await waitFor(() => {
+      expect(screen.getByText('Vaga Encerrada')).toBeInTheDocument();
+      expect(
+        screen.getByText(/Esta vaga não está mais recebendo candidaturas/i),
+      ).toBeInTheDocument();
     });
-
-    const textareas = container.querySelectorAll('textarea');
-    textareas.forEach(ta => {
-        try { fireEvent.change(ta, { target: { value: 'test text' } }); } catch(e) {}
-    });
-
-    const selects = container.querySelectorAll('select');
-    selects.forEach(sel => {
-        try { fireEvent.change(sel, { target: { value: sel.options.length > 1 ? sel.options[1].value : 'test' } }); } catch(e) {}
-    });
-
-    const buttons = container.querySelectorAll('button');
-    buttons.forEach(btn => {
-        try { fireEvent.click(btn); } catch (e) {}
-    });
-    
-    // Final wait
-    await waitFor(() => expect(true).toBe(true));
   });
 });

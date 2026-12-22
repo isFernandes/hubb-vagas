@@ -1,59 +1,42 @@
-import { render, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import Dashboard from './Dashboard';
-import { AuthProvider } from '@/contexts/AuthContext';
-import { api } from '@/lib/api';
+import AdminDashboard from './Dashboard';
+import { api } from '../../lib/api';
 
-vi.mock('@/lib/api', () => ({
-  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+vi.mock('../../lib/api', () => ({
+  api: { get: vi.fn() },
 }));
 
-describe('Dashboard Component', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
-  it('renders and interacts to maximize coverage', async () => {
-    (api.get as any).mockResolvedValue({ data: { data: [{ id: '1', title: 'test', name: 'test', role: 'USER', email: 'test@t.com', status: 'ACTIVE', type: 'JOB', targetType: 'JOB' }], totalPages: 1, totalJobs: 5, totalApplications: 10, interviewsScheduled: 0, recentApplications: [], recentJobs: [] } });
-    (api.post as any).mockResolvedValue({ data: { id: '1' } });
-    (api.put as any).mockResolvedValue({ data: { id: '1' } });
-    (api.patch as any).mockResolvedValue({ data: { id: '1' } });
-    (api.delete as any).mockResolvedValue({ data: { id: '1' } });
+describe('AdminDashboard Page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
 
+  it('renders formatted currency metrics without NaN when GMV is missing', async () => {
+    (api.get as any).mockResolvedValueOnce({
+      data: {
+        totalUsers: 12,
+        totalCompanies: 4,
+        totalJobs: 8,
+        totalApplications: 25,
+        recentTransactions: [],
+        usersOverTime: [],
+        jobsOverTime: [],
+      },
+    });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { container } = render(
+
+    render(
       <QueryClientProvider client={qc}>
-        <BrowserRouter>
-          <AuthProvider>
-            <Dashboard />
-          </AuthProvider>
-        </BrowserRouter>
-      </QueryClientProvider>
+        <AdminDashboard />
+      </QueryClientProvider>,
     );
 
-    // Initial wait
-    await waitFor(() => expect(true).toBe(true));
-
-    const inputs = container.querySelectorAll('input');
-    inputs.forEach(input => {
-        try { fireEvent.change(input, { target: { value: 'test@example.com' } }); } catch(e) {}
+    await waitFor(() => {
+      expect(screen.getByText('Total de Vagas')).toBeInTheDocument();
+      expect(screen.getByText('12')).toBeInTheDocument();
+      expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
     });
-
-    const textareas = container.querySelectorAll('textarea');
-    textareas.forEach(ta => {
-        try { fireEvent.change(ta, { target: { value: 'test text' } }); } catch(e) {}
-    });
-
-    const selects = container.querySelectorAll('select');
-    selects.forEach(sel => {
-        try { fireEvent.change(sel, { target: { value: sel.options.length > 1 ? sel.options[1].value : 'test' } }); } catch(e) {}
-    });
-
-    const buttons = container.querySelectorAll('button');
-    buttons.forEach(btn => {
-        try { fireEvent.click(btn); } catch (e) {}
-    });
-    
-    // Final wait
-    await waitFor(() => expect(true).toBe(true));
   });
 });

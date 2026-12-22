@@ -8,6 +8,7 @@ import {
 import { JobsRepository } from '../repositories/jobs.repository';
 import { JobStatusHistoryRepository } from '../repositories/jobStatusHistory.repository';
 import { JobStatus } from '../infra/prisma/generated/client';
+import { Role } from '../decorators/role.enum';
 import { ClientProxy } from '@nestjs/microservices';
 import { Redis } from 'ioredis';
 import { PrismaService } from '../infra/prisma/prisma.service';
@@ -26,9 +27,13 @@ export class JobsService {
 
   private async invalidateListCaches() {
     try {
-      const keys = await this.redis.keys('job:list:*');
-      if (keys.length > 0) {
-        await this.redis.del(...keys);
+      if (typeof (this.redis as any).incr === 'function') {
+        await this.redis.incr('job:list:version');
+      } else if (typeof this.redis.keys === 'function') {
+        const keys = await this.redis.keys('job:list:*');
+        if (keys.length > 0) {
+          await this.redis.del(...keys);
+        }
       }
     } catch (e) {
       console.error('[Redis Error] Failed to invalidate job lists cache', e);
@@ -45,17 +50,23 @@ export class JobsService {
       );
     }
 
+    const initialStatus =
+      data.status === JobStatus.DRAFT ? JobStatus.DRAFT : JobStatus.PUBLISHED;
+
     const job = await this.jobsRepository.create({
       ...data,
       companyId,
-      status: JobStatus.PUBLISHED,
+      status: initialStatus,
     });
 
     await this.statusHistoryRepository.create({
       jobId: job.id,
-      status: JobStatus.PUBLISHED,
+      status: initialStatus,
       changedById: accountId,
-      reason: 'Status inicial como PUBLISHED (Criação direta)',
+      reason:
+        initialStatus === JobStatus.DRAFT
+          ? 'Status inicial como DRAFT'
+          : 'Status inicial como PUBLISHED (Criação direta)',
     });
 
     await this.invalidateListCaches();
@@ -73,6 +84,22 @@ export class JobsService {
     longitude?: number;
     radius?: number;
   }) {
+    const hasGeoFilter =
+      filters?.latitude !== undefined &&
+      filters?.longitude !== undefined &&
+      filters?.radius !== undefined;
+
+    if (hasGeoFilter) {
+      return this.jobsRepository.findAll(filters);
+    }
+
+    let version = '1';
+    try {
+      version = (await this.redis.get('job:list:version')) || '1';
+    } catch {
+      version = '1';
+    }
+
     const sortedFilters = filters
       ? Object.keys(filters)
           .sort()
@@ -84,7 +111,7 @@ export class JobsService {
 
     const filterString = JSON.stringify(sortedFilters);
     const filtersHash = Buffer.from(filterString).toString('base64');
-    const cacheKey = `job:list:${filtersHash}`;
+    const cacheKey = `job:list:v${version}:${filtersHash}`;
 
     try {
       const cached = await this.redis.get(cacheKey);
@@ -106,7 +133,13 @@ export class JobsService {
     return data;
   }
 
-  async findOne(id: string) {
+  private sanitizeUser(user: any) {
+    if (!user) return user;
+    const { cpf: _cpf, latitude: _lat, longitude: _lng, ...safeUser } = user;
+    return safeUser;
+  }
+
+  private async fetchRawJob(id: string) {
     const cacheKey = `job:detail:${id}`;
 
     try {
@@ -132,6 +165,76 @@ export class JobsService {
     return job;
   }
 
+  async findOne(
+    id: string,
+    requester?: { id: string; role: string; profileId?: string },
+  ) {
+    const job = await this.fetchRawJob(id);
+
+    const isOwnerOrAdmin =
+      requester &&
+      (requester.role === Role.Admin ||
+        (requester.role === Role.Company &&
+          requester.profileId === job.companyId));
+
+    const allApplications = Array.isArray(job.applications)
+      ? job.applications
+      : [];
+    const approvedCount = allApplications.filter(
+      (a: any) => a.status === 'APPROVED',
+    ).length;
+
+    const safeCompany = job.company
+      ? {
+          id: job.company.id,
+          name: job.company.name,
+          avatarUrl: job.company.avatarUrl,
+          contact: job.company.contact,
+          averageRating: job.company.averageRating,
+          reviewCount: job.company.reviewCount,
+        }
+      : job.company;
+
+    if (!isOwnerOrAdmin) {
+      if (job.status === JobStatus.DRAFT) {
+        throw new NotFoundException('Vaga não encontrada');
+      }
+
+      const {
+        applications: _apps,
+        transactions: _txs,
+        ...publicJob
+      } = job;
+
+      const ownApplications =
+        requester?.role === Role.User && requester.profileId
+          ? allApplications
+              .filter((a: any) => a.userId === requester.profileId)
+              .map((a: any) => ({
+                ...a,
+                user: this.sanitizeUser(a.user),
+              }))
+          : [];
+
+      return {
+        ...publicJob,
+        company: safeCompany,
+        approvedCount,
+        applications: ownApplications,
+      };
+    }
+
+    return {
+      ...job,
+      company: safeCompany,
+      approvedCount,
+      applications: allApplications.map((a: any) => ({
+        ...a,
+        user: this.sanitizeUser(a.user),
+      })),
+    };
+  }
+
   async update(
     id: string,
     data: any,
@@ -139,12 +242,22 @@ export class JobsService {
     accountId: string,
     isAdmin = false,
   ) {
-    const job = await this.findOne(id);
+    const job = await this.fetchRawJob(id);
 
     if (job.companyId !== companyId && !isAdmin) {
       throw new ForbiddenException(
         'Você não tem permissão para alterar esta vaga',
       );
+    }
+
+    if (data.paymentAmountCents !== undefined) {
+      const config = await this.prisma.globalConfig.findFirst();
+      const minPrice = config ? config.minimumJobPriceCents : 5000;
+      if (data.paymentAmountCents < minPrice) {
+        throw new ForbiddenException(
+          `O valor mínimo para uma vaga é de R$ ${(minPrice / 100).toFixed(2).replace('.', ',')}`,
+        );
+      }
     }
 
     if (data.positionsAvailable !== undefined) {
@@ -185,11 +298,20 @@ export class JobsService {
   }
 
   async remove(id: string, companyId: string, isAdmin = false) {
-    const job = await this.findOne(id);
+    const job = await this.fetchRawJob(id);
 
     if (job.companyId !== companyId && !isAdmin) {
       throw new ForbiddenException(
         'Você não tem permissão para excluir esta vaga',
+      );
+    }
+
+    const txCount = await this.prisma.transaction.count({
+      where: { jobId: id },
+    });
+    if (txCount > 0) {
+      throw new BadRequestException(
+        'Não é possível excluir uma vaga que possui transações financeiras vinculadas.',
       );
     }
 
@@ -210,15 +332,32 @@ export class JobsService {
   }
 
   async approveApplication(jobId: string, appId: string, companyId: string) {
-    const job = await this.findOne(jobId);
+    const job = await this.fetchRawJob(jobId);
     if (job.companyId !== companyId) {
       throw new ForbiddenException(
         'Você não tem permissão para alterar esta vaga',
       );
     }
 
-    if (job.status === JobStatus.CLOSED_HIRED) {
-      throw new BadRequestException('Esta vaga já está fechada e contratada.');
+    if (job.status !== JobStatus.PUBLISHED) {
+      throw new BadRequestException(
+        'Apenas vagas publicadas podem aprovar candidatos.',
+      );
+    }
+
+    const application = await this.prisma.application.findUnique({
+      where: { id: appId },
+    });
+    if (!application || application.jobId !== jobId) {
+      throw new NotFoundException('Candidatura não encontrada para esta vaga.');
+    }
+    if (
+      application.status !== 'APPLIED' &&
+      application.status !== 'SCREENING'
+    ) {
+      throw new BadRequestException(
+        'Apenas candidaturas em análise ou aplicadas podem ser aprovadas.',
+      );
     }
 
     const config = await this.prisma.globalConfig.findFirst();

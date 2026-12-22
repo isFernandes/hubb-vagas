@@ -72,6 +72,34 @@ export class SessionsController {
     return sessions;
   }
 
+  @Delete()
+  async revokeAllSessions(
+    @Request() req: any,
+  ): Promise<{ message: string }> {
+    const userId = req.user?.id || req.user?.sub;
+    if (!userId) {
+      throw new UnauthorizedException('Usuário não autenticado.');
+    }
+
+    const includeCurrent = req.query?.includeCurrent === 'true';
+    const currentJti = includeCurrent ? undefined : this.extractJti(req);
+    const pattern = `user:sessions:${userId}:*`;
+    const keys = await this.scanKeys(pattern);
+    const keysToDelete = currentJti
+      ? keys.filter((key) => key !== `user:sessions:${userId}:${currentJti}`)
+      : keys;
+
+    if (keysToDelete.length > 0) {
+      await this.redis.del(...keysToDelete);
+    }
+
+    return {
+      message: includeCurrent
+        ? 'Todas as sessões foram revogadas.'
+        : 'Todas as outras sessões foram revogadas.',
+    };
+  }
+
   @Delete(':jti')
   async revokeSession(
     @Param('jti') jti: string,

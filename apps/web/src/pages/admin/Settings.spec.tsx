@@ -1,59 +1,36 @@
-import { render, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import Settings from './Settings';
-import { AuthProvider } from '@/contexts/AuthContext';
-import { api } from '@/lib/api';
+import AdminSettings from './Settings';
+import { api } from '../../lib/api';
 
-vi.mock('@/lib/api', () => ({
-  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+vi.mock('../../lib/api', () => ({
+  api: { get: vi.fn(), patch: vi.fn() },
 }));
 
-describe('Settings Component', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
-  it('renders and interacts to maximize coverage', async () => {
-    (api.get as any).mockResolvedValue({ data: { data: [{ id: '1', title: 'test', name: 'test', role: 'USER', email: 'test@t.com', status: 'ACTIVE', type: 'JOB', targetType: 'JOB' }], totalPages: 1, totalJobs: 5, totalApplications: 10, interviewsScheduled: 0, recentApplications: [], recentJobs: [] } });
-    (api.post as any).mockResolvedValue({ data: { id: '1' } });
-    (api.put as any).mockResolvedValue({ data: { id: '1' } });
-    (api.patch as any).mockResolvedValue({ data: { id: '1' } });
-    (api.delete as any).mockResolvedValue({ data: { id: '1' } });
+describe('AdminSettings Page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
 
+  it('loads global settings and admin profile', async () => {
+    (api.get as any).mockImplementation((url: string) => {
+      if (url === '/admin/settings') {
+        return Promise.resolve({ data: { platformFeePercentage: 12, minimumJobPriceCents: 6000 } });
+      }
+      return Promise.resolve({ data: { name: 'Super Admin', avatarUrl: null } });
+    });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { container } = render(
+
+    render(
       <QueryClientProvider client={qc}>
-        <BrowserRouter>
-          <AuthProvider>
-            <Settings />
-          </AuthProvider>
-        </BrowserRouter>
-      </QueryClientProvider>
+        <AdminSettings />
+      </QueryClientProvider>,
     );
 
-    // Initial wait
-    await waitFor(() => expect(true).toBe(true));
-
-    const inputs = container.querySelectorAll('input');
-    inputs.forEach(input => {
-        try { fireEvent.change(input, { target: { value: 'test@example.com' } }); } catch(e) {}
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('12')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('6000')).toBeInTheDocument();
     });
-
-    const textareas = container.querySelectorAll('textarea');
-    textareas.forEach(ta => {
-        try { fireEvent.change(ta, { target: { value: 'test text' } }); } catch(e) {}
-    });
-
-    const selects = container.querySelectorAll('select');
-    selects.forEach(sel => {
-        try { fireEvent.change(sel, { target: { value: sel.options.length > 1 ? sel.options[1].value : 'test' } }); } catch(e) {}
-    });
-
-    const buttons = container.querySelectorAll('button');
-    buttons.forEach(btn => {
-        try { fireEvent.click(btn); } catch (e) {}
-    });
-    
-    // Final wait
-    await waitFor(() => expect(true).toBe(true));
   });
 });

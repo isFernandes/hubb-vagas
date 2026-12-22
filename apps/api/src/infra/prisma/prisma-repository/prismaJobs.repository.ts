@@ -56,10 +56,10 @@ export class PrismaJobsRepository implements JobsRepository {
           const matchingJobs: { id: string }[] = await this.prisma.$queryRaw`
             SELECT id FROM jobs
             WHERE latitude IS NOT NULL AND longitude IS NOT NULL
-              AND (6371 * acos(LEAST(1.0, 
+              AND (6371 * acos(GREATEST(-1.0, LEAST(1.0, 
                 cos(radians(${lat})) * cos(radians(latitude)) * cos(radians(longitude) - radians(${lng})) + 
                 sin(radians(${lat})) * sin(radians(latitude))
-              ))) <= ${radiusKm}
+              )))) <= ${radiusKm}
           `;
 
           const ids = matchingJobs.map((j) => j.id);

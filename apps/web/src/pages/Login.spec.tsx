@@ -1,6 +1,6 @@
-import { render, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import Login from './Login';
 import { AuthProvider } from '@/contexts/AuthContext';
@@ -10,50 +10,38 @@ vi.mock('@/lib/api', () => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
 
-describe('Login Component', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
-  it('renders and interacts to maximize coverage', async () => {
-    (api.get as any).mockResolvedValue({ data: { data: [{ id: '1', title: 'test', name: 'test', role: 'USER', email: 'test@t.com', status: 'ACTIVE', type: 'JOB', targetType: 'JOB' }], totalPages: 1, totalJobs: 5, totalApplications: 10, interviewsScheduled: 0, recentApplications: [], recentJobs: [] } });
-    (api.post as any).mockResolvedValue({ data: { id: '1' } });
-    (api.put as any).mockResolvedValue({ data: { id: '1' } });
-    (api.patch as any).mockResolvedValue({ data: { id: '1' } });
-    (api.delete as any).mockResolvedValue({ data: { id: '1' } });
+describe('Login Page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
 
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { container } = render(
+  it('submits credentials to /auth/login and displays backend error message on failure', async () => {
+    (api.post as any).mockRejectedValueOnce({
+      response: { data: { message: 'Conta suspensa ou banida.' } },
+    });
+    const qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+
+    render(
       <QueryClientProvider client={qc}>
-        <BrowserRouter>
+        <MemoryRouter>
           <AuthProvider>
             <Login />
           </AuthProvider>
-        </BrowserRouter>
-      </QueryClientProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
-    // Initial wait
-    await waitFor(() => expect(true).toBe(true));
+    fireEvent.change(screen.getByLabelText(/Email/i), { target: { value: 'user@test.com' } });
+    fireEvent.change(screen.getByLabelText(/Senha/i), { target: { value: 'secret123' } });
+    fireEvent.click(screen.getByRole('button', { name: /Entrar/i }));
 
-    const inputs = container.querySelectorAll('input');
-    inputs.forEach(input => {
-        try { fireEvent.change(input, { target: { value: 'test@example.com' } }); } catch(e) {}
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith('/auth/login', {
+        email: 'user@test.com',
+        password: 'secret123',
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent('Conta suspensa ou banida.');
     });
-
-    const textareas = container.querySelectorAll('textarea');
-    textareas.forEach(ta => {
-        try { fireEvent.change(ta, { target: { value: 'test text' } }); } catch(e) {}
-    });
-
-    const selects = container.querySelectorAll('select');
-    selects.forEach(sel => {
-        try { fireEvent.change(sel, { target: { value: sel.options.length > 1 ? sel.options[1].value : 'test' } }); } catch(e) {}
-    });
-
-    const buttons = container.querySelectorAll('button');
-    buttons.forEach(btn => {
-        try { fireEvent.click(btn); } catch (e) {}
-    });
-    
-    // Final wait
-    await waitFor(() => expect(true).toBe(true));
   });
 });

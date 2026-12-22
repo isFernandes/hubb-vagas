@@ -6,6 +6,10 @@ import { Response } from 'express';
 @Catch(Prisma.PrismaClientKnownRequestError)
 export class PrismaClientExceptionFilter extends BaseExceptionFilter {
   catch(exception: Prisma.PrismaClientKnownRequestError, host: ArgumentsHost) {
+    if (host.getType() !== 'http') {
+      throw exception;
+    }
+
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
 
@@ -19,6 +23,23 @@ export class PrismaClientExceptionFilter extends BaseExceptionFilter {
         });
         break;
       }
+      case 'P2003': {
+        const status = HttpStatus.CONFLICT;
+        response.status(status).json({
+          statusCode: status,
+          message:
+            'Operação bloqueada por dependências vinculadas no banco de dados.',
+        });
+        break;
+      }
+      case 'P2023': {
+        const status = HttpStatus.BAD_REQUEST;
+        response.status(status).json({
+          statusCode: status,
+          message: 'Identificador inválido.',
+        });
+        break;
+      }
       case 'P2025': {
         const status = HttpStatus.NOT_FOUND;
         response.status(status).json({
@@ -28,7 +49,6 @@ export class PrismaClientExceptionFilter extends BaseExceptionFilter {
         break;
       }
       default:
-        // default 500 error code
         super.catch(exception, host);
         break;
     }

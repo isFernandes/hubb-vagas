@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
+import { getApiErrorMessage } from '@/lib/error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -20,13 +21,11 @@ export default function Login() {
       return data;
     },
     onSuccess: (data) => {
-      // Decode JWT slightly or rely on backend returning user data
-      // For this project, assuming backend returns { access_token, user: { id, email, role, profileId } }
       login(data.access_token, data.user);
     },
-    onError: () => {
-      setErrorMsg('Credenciais inválidas. Tente novamente.');
-    }
+    onError: (err: unknown) => {
+      setErrorMsg(getApiErrorMessage(err, 'Credenciais inválidas. Tente novamente.'));
+    },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -36,8 +35,8 @@ export default function Login() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-950 p-4">
-      <div className="absolute inset-0 bg-[url('/hero-pattern.svg')] opacity-5"></div>
+    <div className="flex min-h-screen relative overflow-hidden items-center justify-center bg-slate-950 p-4">
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(79,70,229,0.18),_transparent_60%)] pointer-events-none" />
       <Card className="z-10 w-full max-w-md bg-slate-900/80 backdrop-blur-xl border-slate-800 shadow-2xl">
         <CardHeader className="space-y-1 text-center">
           <CardTitle className="text-3xl font-bold tracking-tight text-white">Bem-vindo(a) de volta</CardTitle>
@@ -73,10 +72,10 @@ export default function Login() {
               />
             </div>
             {errorMsg && (
-              <p className="text-sm text-red-500 text-center">{errorMsg}</p>
+              <p role="alert" className="text-sm text-red-500 text-center">{errorMsg}</p>
             )}
-            <Button 
-              type="submit" 
+            <Button
+              type="submit"
               className="w-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-[0_0_15px_rgba(79,70,229,0.3)] transition-all hover:shadow-[0_0_25px_rgba(79,70,229,0.5)]"
               disabled={loginMutation.isPending}
             >

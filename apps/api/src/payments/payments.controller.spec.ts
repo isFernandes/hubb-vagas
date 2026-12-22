@@ -32,6 +32,7 @@ describe('PaymentsController', () => {
             },
             transaction: {
               upsert: vi.fn(),
+              findUnique: vi.fn().mockResolvedValue(null),
             },
           },
         },
@@ -64,6 +65,8 @@ describe('PaymentsController', () => {
         approved: true,
         jobId: 'job-123',
         appId: 'app-456',
+        amountCents: 10000,
+        status: 'approved',
       });
 
       vi.spyOn(prismaService.job, 'findUnique').mockResolvedValue({
@@ -95,6 +98,8 @@ describe('PaymentsController', () => {
         approved: true,
         jobId: 'job-123',
         appId: 'app-456',
+        amountCents: 10000,
+        status: 'approved',
       });
 
       vi.spyOn(prismaService.job, 'findUnique').mockResolvedValue({
@@ -121,6 +126,23 @@ describe('PaymentsController', () => {
           paymentId: 'payment-123',
         },
       });
+    });
+
+    it('should skip duplicate approved webhook without re-emitting application_approved', async () => {
+      vi.spyOn(prismaService.transaction, 'findUnique').mockResolvedValue({
+        id: 'tx-1',
+        paymentId: 'payment-123',
+        status: 'APPROVED',
+      } as any);
+
+      const result = await controller.handleWebhook({
+        type: 'payment',
+        data: { id: 'payment-123' },
+      });
+
+      expect(paymentsService.verifyPayment).not.toHaveBeenCalled();
+      expect(rmqClientEmit).not.toHaveBeenCalled();
+      expect(result).toEqual({ received: true, duplicate: true });
     });
 
     it('should not emit application_approved when payment verification fails', async () => {

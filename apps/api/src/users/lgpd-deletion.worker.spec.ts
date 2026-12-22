@@ -46,11 +46,17 @@ describe('LgpdDeletionWorker', () => {
       remove: jest.fn(),
     };
 
+    const redisMock = {
+      scan: jest.fn().mockResolvedValue(['0', []]),
+      del: jest.fn().mockResolvedValue(0),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       controllers: [LgpdDeletionWorker],
       providers: [
         { provide: UsersRepository, useValue: usersRepoMock },
         { provide: AccountsRepository, useValue: accountsRepoMock },
+        { provide: 'REDIS_CLIENT', useValue: redisMock },
       ],
     }).compile();
 
@@ -87,6 +93,8 @@ describe('LgpdDeletionWorker', () => {
         cpf: null,
         avatarUrl: null,
         bio: null,
+        latitude: null,
+        longitude: null,
       });
 
       expect(accountsRepo.update).toHaveBeenCalledWith('acc-1', {

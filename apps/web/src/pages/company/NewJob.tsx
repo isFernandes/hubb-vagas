@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 
 export default function NewJob() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [requirements, setRequirements] = useState('');
@@ -26,6 +27,7 @@ export default function NewJob() {
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
   const [enableStandby, setEnableStandby] = useState(false);
+  const [initialStatus, setInitialStatus] = useState<'PUBLISHED' | 'DRAFT'>('PUBLISHED');
 
   const createJobMutation = useMutation({
     mutationFn: async (payload: any) => {
@@ -33,7 +35,8 @@ export default function NewJob() {
       return data;
     },
     onSuccess: () => {
-      toast.success('Vaga publicada com sucesso!');
+      queryClient.invalidateQueries({ queryKey: ['company-jobs'] });
+      toast.success(initialStatus === 'DRAFT' ? 'Rascunho salvo com sucesso!' : 'Vaga publicada com sucesso!');
       navigate('/dashboard');
     },
     onError: (err: any) => {
@@ -62,10 +65,11 @@ export default function NewJob() {
       requirements,
       location,
       contractType,
-      expiresAt: new Date(expirationDate).toISOString(),
+      expiresAt: new Date(`${expirationDate}T23:59:59`).toISOString(),
       paymentAmountCents,
       positionsAvailable: parseInt(positionsAvailable, 10),
-      enableStandby
+      enableStandby,
+      status: initialStatus,
     };
 
     if (latitude !== '' && longitude !== '') {
@@ -249,21 +253,32 @@ export default function NewJob() {
                 </div>
               </div>
 
-              <div className="flex items-center space-x-2 border-t border-slate-800 pt-6 mt-6">
-                <input 
-                  type="checkbox" 
-                  id="enableStandby" 
-                  checked={enableStandby} 
-                  onChange={(e) => setEnableStandby(e.target.checked)} 
-                  className="w-4 h-4 rounded bg-slate-950/50 border-slate-700 text-indigo-600 focus:ring-indigo-500"
-                />
-                <Label htmlFor="enableStandby" className="text-slate-300 cursor-pointer">
-                  Ativar fila de espera (Standby) - Manter suplentes em caso de desistências
-                </Label>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-slate-800 pt-6 mt-6">
+                <div className="flex items-center space-x-2">
+                  <input
+                    type="checkbox"
+                    id="enableStandby"
+                    checked={enableStandby}
+                    onChange={(e) => setEnableStandby(e.target.checked)}
+                    className="w-4 h-4 rounded bg-slate-950/50 border-slate-700 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <Label htmlFor="enableStandby" className="text-slate-300 cursor-pointer">
+                    Ativar fila de espera (Standby) - Manter suplentes em caso de desistências
+                  </Label>
+                </div>
+                <select
+                  aria-label="Status inicial"
+                  value={initialStatus}
+                  onChange={(e) => setInitialStatus(e.target.value as 'PUBLISHED' | 'DRAFT')}
+                  className="p-2 rounded-md bg-slate-950/50 border border-slate-700 text-white text-sm"
+                >
+                  <option value="PUBLISHED">Publicar imediatamente</option>
+                  <option value="DRAFT">Salvar como rascunho</option>
+                </select>
               </div>
 
               <Button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700" disabled={createJobMutation.isPending}>
-                {createJobMutation.isPending ? 'Publicando...' : 'Publicar Vaga'}
+                {createJobMutation.isPending ? 'Salvando...' : initialStatus === 'DRAFT' ? 'Salvar Rascunho' : 'Publicar Vaga'}
               </Button>
             </form>
           </CardContent>

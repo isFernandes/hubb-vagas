@@ -1,18 +1,20 @@
 import { useState } from 'react';
 import { api } from '@/lib/api';
+import { getApiErrorMessage } from '@/lib/error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
+import { toast } from 'sonner';
 
 export default function Register() {
   const navigate = useNavigate();
   const [role, setRole] = useState<'USER' | 'COMPANY'>('USER');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  
+
   // Perfil User
   const [name, setName] = useState('');
   const [cpf, setCpf] = useState('');
@@ -21,7 +23,8 @@ export default function Register() {
   // Perfil Company
   const [companyName, setCompanyName] = useState('');
   const [cnpj, setCnpj] = useState('');
-  
+  const [contact, setContact] = useState('');
+
   const [errorMsg, setErrorMsg] = useState('');
 
   const handleCpfChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -33,23 +36,36 @@ export default function Register() {
     setCpf(value);
   };
 
+  const handleCnpjChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    let value = e.target.value.replace(/\D/g, '');
+    if (value.length > 14) value = value.slice(0, 14);
+    value = value.replace(/^(\d{2})(\d)/, '$1.$2');
+    value = value.replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3');
+    value = value.replace(/\.(\d{3})(\d)/, '.$1/$2');
+    value = value.replace(/(\d{4})(\d)/, '$1-$2');
+    setCnpj(value);
+  };
+
   const registerMutation = useMutation({
     mutationFn: async () => {
       const payload = {
         email,
         password,
-        role: role === 'USER' ? 'USER' : 'COMPANY',
-        ...(role === 'USER' ? { name, cpf: cpf.replace(/\D/g, ''), bio: resumeUrl, contact: '' } : { name: companyName, cnpj, contact: '' })
+        role,
+        ...(role === 'USER'
+          ? { name, cpf: cpf.replace(/\D/g, ''), bio: resumeUrl }
+          : { name: companyName, cnpj: cnpj.replace(/\D/g, ''), contact }),
       };
       const { data } = await api.post('/accounts', payload);
       return data;
     },
     onSuccess: () => {
+      toast.success('Conta criada com sucesso! Faça login para continuar.');
       navigate('/login');
     },
-    onError: (error: any) => {
-      setErrorMsg(error?.response?.data?.message || 'Erro ao registrar. Verifique os dados.');
-    }
+    onError: (error: unknown) => {
+      setErrorMsg(getApiErrorMessage(error, 'Erro ao registrar. Verifique os dados.'));
+    },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -69,7 +85,6 @@ export default function Register() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
-            
             <div className="flex gap-4 p-1 bg-slate-950/50 rounded-lg border border-slate-800">
               <button
                 type="button"
@@ -93,8 +108,8 @@ export default function Register() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="password" className="text-slate-200">Senha</Label>
-              <Input id="password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="bg-slate-950/50 border-slate-700 text-slate-100 focus-visible:ring-indigo-500" />
+              <Label htmlFor="password" className="text-slate-200">Senha (mínimo 8 caracteres)</Label>
+              <Input id="password" type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} className="bg-slate-950/50 border-slate-700 text-slate-100 focus-visible:ring-indigo-500" />
             </div>
 
             {role === 'USER' && (
@@ -122,17 +137,21 @@ export default function Register() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="cnpj" className="text-slate-200">CNPJ</Label>
-                  <Input id="cnpj" required value={cnpj} onChange={(e) => setCnpj(e.target.value)} className="bg-slate-950/50 border-slate-700 text-slate-100 focus-visible:ring-indigo-500" />
+                  <Input id="cnpj" required placeholder="00.000.000/0000-00" value={cnpj} onChange={handleCnpjChange} className="bg-slate-950/50 border-slate-700 text-slate-100 focus-visible:ring-indigo-500" />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="contact" className="text-slate-200">Contato (Telefone ou E-mail)</Label>
+                  <Input id="contact" value={contact} onChange={(e) => setContact(e.target.value)} className="bg-slate-950/50 border-slate-700 text-slate-100 focus-visible:ring-indigo-500" placeholder="(11) 99999-9999" />
                 </div>
               </>
             )}
 
             {errorMsg && (
-              <p className="text-sm text-red-500 text-center">{errorMsg}</p>
+              <p role="alert" className="text-sm text-red-500 text-center">{errorMsg}</p>
             )}
 
-            <Button 
-              type="submit" 
+            <Button
+              type="submit"
               className="w-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-[0_0_15px_rgba(79,70,229,0.3)] transition-all hover:shadow-[0_0_25px_rgba(79,70,229,0.5)]"
               disabled={registerMutation.isPending}
             >

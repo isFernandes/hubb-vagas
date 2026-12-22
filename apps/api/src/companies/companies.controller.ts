@@ -1,26 +1,23 @@
 import {
   Controller,
   Get,
-  Post,
   Body,
   Patch,
   Param,
   Delete,
   UseGuards,
   Request,
+  ForbiddenException,
 } from '@nestjs/common';
 import { CompaniesService } from './companies.service';
-import { CreateCompanyDto } from './dto/create-company.dto';
 import {
   UpdateCompanyDto,
   UpdateCompanyProfileDto,
-  updateCompanyProfileSchema,
 } from './dto/update-company.dto';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
 import { Roles } from '../decorators/roles.decorator';
 import { Role } from '../decorators/role.enum';
-import { ZodValidationPipe } from '../infra/pipes/zod-validation.pipe';
 
 @Controller('companies')
 export class CompaniesController {
@@ -33,6 +30,13 @@ export class CompaniesController {
     return this.companiesService.findAll();
   }
 
+  @Get('me')
+  @Roles(Role.Company)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  findMe(@Request() req) {
+    return this.companiesService.findOne(req.user.profileId);
+  }
+
   @Get(':id')
   @UseGuards(JwtAuthGuard)
   findOne(@Param('id') id: string) {
@@ -42,17 +46,20 @@ export class CompaniesController {
   @Patch('me')
   @Roles(Role.Company)
   @UseGuards(JwtAuthGuard, RolesGuard)
-  updateProfile(
-    @Request() req,
-    @Body(new ZodValidationPipe(updateCompanyProfileSchema))
-    updateDto: UpdateCompanyProfileDto,
-  ) {
+  updateProfile(@Request() req, @Body() updateDto: UpdateCompanyProfileDto) {
     return this.companiesService.update(req.user.profileId, updateDto);
   }
 
   @Patch(':id')
   @UseGuards(JwtAuthGuard)
-  update(@Param('id') id: string, @Body() updateCompanyDto: UpdateCompanyDto) {
+  update(
+    @Param('id') id: string,
+    @Body() updateCompanyDto: UpdateCompanyDto,
+    @Request() req,
+  ) {
+    if (req.user.role !== Role.Admin && req.user.profileId !== id) {
+      throw new ForbiddenException('Acesso negado');
+    }
     return this.companiesService.update(id, updateCompanyDto);
   }
 

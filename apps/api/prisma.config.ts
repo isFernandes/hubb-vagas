@@ -11,6 +11,6 @@ export default defineConfig({
   datasource: {
     url:
       process.env.DATABASE_URL ??
-      'postgresql://postgres:$root@localhost:5432/$hubb_vagas?schema=public',
+      'postgresql://postgres:root@localhost:5432/hubb_vagas?schema=public',
   },
 });

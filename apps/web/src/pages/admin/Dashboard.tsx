@@ -75,7 +75,7 @@ export default function AdminDashboard() {
           <p className="text-3xl font-bold text-gray-900 mt-2">{data?.totalCompanies || 0}</p>
         </div>
         <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-100">
-          <h2 className="text-gray-500 text-sm font-medium">Vagas Ativas</h2>
+          <h2 className="text-gray-500 text-sm font-medium">Total de Vagas</h2>
           <p className="text-3xl font-bold text-gray-900 mt-2">{data?.totalJobs || 0}</p>
         </div>
         <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-100">
@@ -85,13 +85,13 @@ export default function AdminDashboard() {
         <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-100">
           <h2 className="text-gray-500 text-sm font-medium">GMV</h2>
           <p className="text-3xl font-bold text-gray-900 mt-2">
-            {(data?.totalGmvCents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) || 'R$ 0,00'}
+            {((data?.totalGmvCents ?? 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
           </p>
         </div>
         <div className="bg-white p-4 rounded-lg shadow-sm border border-green-100">
           <h2 className="text-green-600 text-sm font-bold">Receita (Taxas)</h2>
           <p className="text-3xl font-bold text-green-700 mt-2">
-            {(data?.totalFeeRevenueCents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) || 'R$ 0,00'}
+            {((data?.totalFeeRevenueCents ?? 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
           </p>
         </div>
       </div>

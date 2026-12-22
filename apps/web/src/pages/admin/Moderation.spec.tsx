@@ -1,59 +1,46 @@
-import { render, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import Moderation from './Moderation';
-import { AuthProvider } from '@/contexts/AuthContext';
-import { api } from '@/lib/api';
+import AdminModeration from './Moderation';
+import { api } from '../../lib/api';
 
-vi.mock('@/lib/api', () => ({
-  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+vi.mock('../../lib/api', () => ({
+  api: { get: vi.fn(), patch: vi.fn() },
 }));
 
-describe('Moderation Component', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
-  it('renders and interacts to maximize coverage', async () => {
-    (api.get as any).mockResolvedValue({ data: { data: [{ id: '1', type: 'FAKE_JOB', status: 'PENDING', createdAt: new Date().toISOString(), reporter: { email: 'test@t.com', role: 'USER' } }], totalPages: 1 } });
-    (api.post as any).mockResolvedValue({ data: { id: '1' } });
-    (api.put as any).mockResolvedValue({ data: { id: '1' } });
-    (api.patch as any).mockResolvedValue({ data: { id: '1' } });
-    (api.delete as any).mockResolvedValue({ data: { id: '1' } });
+describe('AdminModeration Page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
 
+  it('renders report rows returned from /admin/reports', async () => {
+    (api.get as any).mockResolvedValueOnce({
+      data: {
+        data: [
+          {
+            id: 'rep-1',
+            type: 'FAKE_JOB',
+            description: 'Vaga suspeita de golpe',
+            status: 'PENDING',
+            createdAt: new Date().toISOString(),
+            reporter: { email: 'user@test.com', role: 'USER' },
+            reportedJob: { title: 'Vaga Suspeita', companyId: 'c1' },
+          },
+        ],
+        total: 1,
+      },
+    });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { container } = render(
+
+    render(
       <QueryClientProvider client={qc}>
-        <BrowserRouter>
-          <AuthProvider>
-            <Moderation />
-          </AuthProvider>
-        </BrowserRouter>
-      </QueryClientProvider>
+        <AdminModeration />
+      </QueryClientProvider>,
     );
 
-    // Initial wait
-    await waitFor(() => expect(true).toBe(true));
-
-    const inputs = container.querySelectorAll('input');
-    inputs.forEach(input => {
-        try { fireEvent.change(input, { target: { value: 'test@example.com' } }); } catch(e) {}
+    await waitFor(() => {
+      expect(screen.getByText('user@test.com')).toBeInTheDocument();
+      expect(screen.getByText(/FAKE JOB/i)).toBeInTheDocument();
     });
-
-    const textareas = container.querySelectorAll('textarea');
-    textareas.forEach(ta => {
-        try { fireEvent.change(ta, { target: { value: 'test text' } }); } catch(e) {}
-    });
-
-    const selects = container.querySelectorAll('select');
-    selects.forEach(sel => {
-        try { fireEvent.change(sel, { target: { value: sel.options.length > 1 ? sel.options[1].value : 'test' } }); } catch(e) {}
-    });
-
-    const buttons = container.querySelectorAll('button');
-    buttons.forEach(btn => {
-        try { fireEvent.click(btn); } catch (e) {}
-    });
-    
-    // Final wait
-    await waitFor(() => expect(true).toBe(true));
   });
 });

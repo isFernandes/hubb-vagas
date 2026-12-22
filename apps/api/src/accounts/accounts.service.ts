@@ -1,4 +1,10 @@
-import { Injectable, Inject, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  Inject,
+  ConflictException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { CreateAccountDto } from './dto/create-account.dto';
 import { UpdateAccountDto } from './dto/update-account.dto';
 import { AccountsRepository } from '../repositories/accounts.repository';
@@ -14,6 +20,12 @@ export class AccountsService {
     @Inject('ACCOUNTS_SERVICE') private readonly client: ClientProxy,
   ) {}
 
+  private sanitizeAccount(account: any) {
+    if (!account) return account;
+    const { password: _password, ...safeAccount } = account;
+    return safeAccount;
+  }
+
   async create(createAccountDto: CreateAccountDto) {
     const { email, password, role, name, bio, cnpj, contact, cpf } =
       createAccountDto;
@@ -23,7 +35,7 @@ export class AccountsService {
       throw new ConflictException('Este e-mail já está em uso.');
     }
 
-    const hashedPassword = this.authService.passwordEncripty(password);
+    const hashedPassword = await bcrypt.hash(password, 10);
     let account;
 
     if (role === 'USER') {
@@ -40,7 +52,7 @@ export class AccountsService {
         password: hashedPassword,
         name,
         cnpj,
-        contact,
+        contact: contact ?? '',
       });
     } else {
       account = await this.accountsRepository.create({
@@ -48,34 +60,46 @@ export class AccountsService {
         password: hashedPassword,
         role,
       });
+      this.client.emit('account_created', {
+        role,
+        account_id: account.id,
+        profileData: { name },
+      });
     }
 
-    this.client.emit('account_created', {
-      role,
-      account_id: account.id,
-      profileData: { name, bio, cnpj, contact, cpf },
-    });
-
-    return account;
+    return this.sanitizeAccount(account);
   }
 
   async findAll() {
-    return this.accountsRepository.findAll();
+    const accounts = await this.accountsRepository.findAll();
+    return accounts.map((account) => this.sanitizeAccount(account));
   }
 
   async findOne(id: string) {
-    return this.accountsRepository.findById(id);
+    const account = await this.accountsRepository.findById(id);
+    return this.sanitizeAccount(account);
   }
 
   async update(id: string, updateAccountDto: UpdateAccountDto) {
-    return this.accountsRepository.update(id, updateAccountDto);
+    const dataToUpdate: any = { ...updateAccountDto };
+    if (updateAccountDto.password) {
+      dataToUpdate.password = await bcrypt.hash(updateAccountDto.password, 10);
+    }
+
+    const updated = await this.accountsRepository.update(id, dataToUpdate);
+
+    if (updateAccountDto.password) {
+      await this.authService.revokeAllUserSessions(id);
+    }
+
+    return this.sanitizeAccount(updated);
   }
 
   async updatePassword(id: string, updatePasswordDto: any) {
     const { currentPassword, newPassword } = updatePasswordDto;
     const account = await this.accountsRepository.findById(id);
     if (!account) {
-      throw new ConflictException('Conta não encontrada');
+      throw new NotFoundException('Conta não encontrada');
     }
 
     const isPasswordValid = await bcrypt.compare(
@@ -83,11 +107,14 @@ export class AccountsService {
       account.password,
     );
     if (!isPasswordValid) {
-      throw new ConflictException('Senha atual incorreta');
+      throw new UnauthorizedException('Senha atual incorreta');
     }
 
-    const hashedNewPassword = this.authService.passwordEncripty(newPassword);
-    return this.accountsRepository.update(id, { password: hashedNewPassword });
+    const hashedNewPassword = await bcrypt.hash(newPassword, 10);
+    await this.accountsRepository.update(id, { password: hashedNewPassword });
+    await this.authService.revokeAllUserSessions(id);
+
+    return { message: 'Senha atualizada com sucesso.' };
   }
 
   async remove(id: string) {

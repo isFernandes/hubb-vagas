@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
@@ -23,19 +23,26 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     role: string;
     jti?: string;
   }) {
-    let profileId: string | undefined = undefined;
+    const account = await this.prisma.account.findUnique({
+      where: { id: payload.sub },
+      select: {
+        status: true,
+        user: { select: { id: true } },
+        company: { select: { id: true } },
+        adminProfile: { select: { id: true } },
+      },
+    });
 
-    if (payload.role === 'COMPANY') {
-      const company = await this.prisma.company.findUnique({
-        where: { account_id: payload.sub },
-      });
-      profileId = company?.id;
-    } else if (payload.role === 'USER') {
-      const user = await this.prisma.user.findUnique({
-        where: { account_id: payload.sub },
-      });
-      profileId = user?.id;
+    if (!account || account.status !== 'ACTIVE') {
+      throw new UnauthorizedException('Conta inativa, suspensa ou banida.');
     }
+
+    const profileId =
+      payload.role === 'COMPANY'
+        ? account.company?.id
+        : payload.role === 'ADMIN'
+          ? account.adminProfile?.id
+          : account.user?.id;
 
     return {
       id: payload.sub,

@@ -3,6 +3,8 @@ import {
   Inject,
   NotFoundException,
   ConflictException,
+  BadRequestException,
+  Logger,
 } from '@nestjs/common';
 import Redis from 'ioredis';
 import { PrismaService } from '../infra/prisma/prisma.service';
@@ -13,6 +15,8 @@ import { StandbyPromotionService } from '../applications/standby-promotion.servi
 
 @Injectable()
 export class AdminService {
+  private readonly logger = new Logger(AdminService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Inject('REDIS_CLIENT') private readonly redis: Redis,
@@ -22,8 +26,15 @@ export class AdminService {
 
   async getDashboardMetrics() {
     const cacheKey = 'admin:dashboard:metrics';
-    const cached = await this.redis.get(cacheKey);
-    if (cached) return JSON.parse(cached);
+    try {
+      const cached = await this.redis.get(cacheKey);
+      if (cached) return JSON.parse(cached);
+    } catch (e) {
+      this.logger.warn(
+        'Failed to read admin dashboard metrics from Redis',
+        (e as Error)?.message,
+      );
+    }
 
     try {
       const last7Days = Array.from({ length: 7 }).map((_, i) => {
@@ -113,7 +124,11 @@ export class AdminService {
 
       await this.redis.setex(cacheKey, 30, JSON.stringify(metrics)); // Temporarily 30 seconds
       return metrics;
-    } catch {
+    } catch (e) {
+      this.logger.error(
+        'Failed to compute admin dashboard metrics',
+        (e as Error)?.stack,
+      );
       return {
         totalUsers: 0,
         totalCompanies: 0,
@@ -128,12 +143,59 @@ export class AdminService {
     }
   }
 
+  private sanitizeAccount(account: any) {
+    if (!account) return account;
+    const { password: _password, ...safe } = account;
+    return safe;
+  }
+
+  private async revokeUserSessions(accountId: string) {
+    const pattern = `user:sessions:${accountId}:*`;
+    let keys: string[] = [];
+    if (typeof this.redis.scan === 'function') {
+      let cursor = '0';
+      do {
+        const [nextCursor, matchedKeys] = await this.redis.scan(
+          cursor,
+          'MATCH',
+          pattern,
+          'COUNT',
+          100,
+        );
+        cursor = nextCursor;
+        if (matchedKeys?.length) {
+          keys.push(...matchedKeys);
+        }
+      } while (cursor !== '0');
+      keys = Array.from(new Set(keys));
+    } else if (typeof this.redis.keys === 'function') {
+      keys = await this.redis.keys(pattern);
+    }
+    if (keys.length > 0) {
+      await this.redis.del(...keys);
+    }
+  }
+
   async getUsers(page: number, limit: number, search: string) {
     const skip = (page - 1) * limit;
 
     const where = search
       ? {
-          email: { contains: search, mode: 'insensitive' as any },
+          OR: [
+            { email: { contains: search, mode: 'insensitive' as any } },
+            { user: { name: { contains: search, mode: 'insensitive' as any } } },
+            { user: { cpf: { contains: search, mode: 'insensitive' as any } } },
+            {
+              company: {
+                name: { contains: search, mode: 'insensitive' as any },
+              },
+            },
+            {
+              company: {
+                cnpj: { contains: search, mode: 'insensitive' as any },
+              },
+            },
+          ],
         }
       : {};
 
@@ -151,7 +213,24 @@ export class AdminService {
       this.prisma.account.count({ where }),
     ]);
 
-    return { data, total, page, limit };
+    return {
+      data: data.map((account) => this.sanitizeAccount(account)),
+      total,
+      page,
+      limit,
+    };
+  }
+
+  async getUserAuditLogs(accountId: string) {
+    return this.prisma.accountAuditLog.findMany({
+      where: { accountId },
+      include: {
+        admin: {
+          select: { id: true, email: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
   }
 
   async updateUserStatus(
@@ -179,7 +258,11 @@ export class AdminService {
       }),
     ]);
 
-    return result[0];
+    if (newStatus === 'SUSPENDED' || newStatus === 'BANNED') {
+      await this.revokeUserSessions(id);
+    }
+
+    return this.sanitizeAccount(result[0]);
   }
 
   async getReports(page: number, limit: number, status: string) {
@@ -203,7 +286,14 @@ export class AdminService {
       this.prisma.report.count({ where }),
     ]);
 
-    return { data, total, page, limit };
+    const sanitizedData = data.map((report) => ({
+      ...report,
+      reporter: this.sanitizeAccount(report.reporter),
+      reportedAccount: this.sanitizeAccount(report.reportedAccount),
+      resolvedBy: this.sanitizeAccount(report.resolvedBy),
+    }));
+
+    return { data: sanitizedData, total, page, limit };
   }
 
   async resolveReport(
@@ -273,6 +363,31 @@ export class AdminService {
               },
             });
 
+            if (typeof tx.application?.update === 'function') {
+              await tx.application.update({
+                where: { id: app.id },
+                data: { status: 'CANCELLED' },
+              });
+            }
+
+            if (typeof tx.review?.aggregate === 'function') {
+              const agg = await tx.review.aggregate({
+                where: {
+                  direction: 'COMPANY_TO_USER',
+                  application: { userId: user.id },
+                },
+                _avg: { rating: true },
+                _count: { rating: true },
+              });
+              await tx.user.update({
+                where: { id: user.id },
+                data: {
+                  averageRating: agg._avg.rating || 0,
+                  reviewCount: agg._count.rating || 0,
+                },
+              });
+            }
+
             if (needsSuspension) {
               await tx.account.update({
                 where: { id: report.reportedAccountId! },
@@ -290,6 +405,10 @@ export class AdminService {
               });
             }
           });
+
+          if (needsSuspension) {
+            await this.revokeUserSessions(report.reportedAccountId!);
+          }
 
           this.client.emit('review_created', {
             applicationId: app.id,
@@ -335,27 +454,62 @@ export class AdminService {
   }
 
   async createAdmin(email: string, passwordPlain: string) {
+    if (!email || !email.includes('@')) {
+      throw new BadRequestException('E-mail inválido.');
+    }
+    if (!passwordPlain || passwordPlain.length < 8) {
+      throw new BadRequestException(
+        'A senha deve conter pelo menos 8 caracteres.',
+      );
+    }
+
     const existing = await this.prisma.account.findUnique({ where: { email } });
     if (existing) throw new ConflictException('Email already in use');
 
-    const passwordHash = bcrypt.hashSync(passwordPlain, 10);
+    const passwordHash = await bcrypt.hash(passwordPlain, 10);
 
     const newAdmin = await this.prisma.account.create({
       data: {
         email,
         password: passwordHash,
         role: 'ADMIN',
+        adminProfile: {
+          create: {
+            name: email.split('@')[0],
+          },
+        },
+      },
+      include: {
+        adminProfile: true,
       },
     });
 
-    const { password, ...result } = newAdmin;
-    return result;
+    return this.sanitizeAccount(newAdmin);
   }
 
-  async updateProfile(id: string, data: { name?: string; avatarUrl?: string }) {
-    return this.prisma.adminProfile.update({
-      where: { id },
-      data,
+  async getProfile(accountId: string) {
+    return this.prisma.adminProfile.upsert({
+      where: { accountId },
+      update: {},
+      create: {
+        accountId,
+        name: 'Admin',
+      },
+    });
+  }
+
+  async updateProfile(
+    accountId: string,
+    data: { name?: string; avatarUrl?: string | null },
+  ) {
+    return this.prisma.adminProfile.upsert({
+      where: { accountId },
+      update: data,
+      create: {
+        accountId,
+        name: data.name || 'Admin',
+        avatarUrl: data.avatarUrl ?? null,
+      },
     });
   }
 }

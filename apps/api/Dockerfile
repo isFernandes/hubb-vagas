@@ -1,14 +1,19 @@
 # Estágio 1: Builder
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
 # Copia arquivos de dependência
 COPY package*.json ./
 COPY tsconfig*.json ./
+COPY prisma.config.ts ./
+COPY src/infra/prisma ./src/infra/prisma
 
-# Instala todas as dependências (incluindo devDependencies para o build)
+# Instala todas as dependências
 RUN npm ci
+
+# Gera o Prisma Client para Linux Alpine
+RUN npx prisma generate
 
 # Copia o código fonte
 COPY . .
@@ -20,20 +25,22 @@ RUN npm run build
 RUN npm prune --production
 
 # Estágio 2: Produção
-FROM node:20-alpine
+FROM node:22-alpine
 WORKDIR /app
 
-# Define ambiente de produção
 ENV NODE_ENV=production
 
-# Copia apenas os arquivos necessários do estágio anterior
 COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
+COPY --from=builder /app/src/infra/prisma ./src/infra/prisma
 
-# Cria usuário não-root para segurança
 USER node
 
 EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget -qO- http://localhost:3000/health || exit 1
 
 CMD ["node", "dist/main"]

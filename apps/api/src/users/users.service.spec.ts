@@ -8,6 +8,7 @@ describe('UsersService', () => {
   let service: UsersService;
   let mockAccountsRepository: any;
   let mockRmqClient: any;
+  let mockRedis: any;
 
   const mockUsersRepository = {
     create: jest.fn(),
@@ -27,6 +28,11 @@ describe('UsersService', () => {
       emit: jest.fn(),
     };
 
+    mockRedis = {
+      scan: jest.fn().mockResolvedValue(['0', ['user:sessions:acc-123:jti-1']]),
+      del: jest.fn().mockResolvedValue(1),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsersService,
@@ -41,6 +47,10 @@ describe('UsersService', () => {
         {
           provide: 'RMQ_CLIENT',
           useValue: mockRmqClient,
+        },
+        {
+          provide: 'REDIS_CLIENT',
+          useValue: mockRedis,
         },
       ],
     }).compile();
@@ -65,6 +75,7 @@ describe('UsersService', () => {
       expect(mockAccountsRepository.update).toHaveBeenCalledWith(accountId, {
         status: 'SUSPENDED',
       });
+      expect(mockRedis.del).toHaveBeenCalledWith('user:sessions:acc-123:jti-1');
       expect(mockRmqClient.emit).toHaveBeenCalledWith(
         'user_deletion_requested',
         { accountId },

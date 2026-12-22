@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { toast } from 'sonner';
@@ -27,6 +27,7 @@ export default function AdminUsers() {
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
+  const [auditAccount, setAuditAccount] = useState<Account | null>(null);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['admin-users', page, search],
@@ -37,6 +38,21 @@ export default function AdminUsers() {
       return response.data;
     },
   });
+
+  const { data: auditLogs = [], isLoading: isLoadingAudit } = useQuery({
+    queryKey: ['admin-user-audit-logs', auditAccount?.id],
+    queryFn: async () => {
+      const response = await api.get(`/admin/users/${auditAccount!.id}/audit-logs`);
+      return response.data;
+    },
+    enabled: Boolean(auditAccount?.id),
+  });
+
+  useEffect(() => {
+    if (isError) {
+      toast.error('Falha ao carregar usuários');
+    }
+  }, [isError]);
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -98,10 +114,6 @@ export default function AdminUsers() {
     mutation.mutate();
   };
 
-  if (isError) {
-    toast.error('Falha ao carregar usuários');
-  }
-
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'ACTIVE': return 'bg-green-100 text-green-800';
@@ -127,7 +139,10 @@ export default function AdminUsers() {
             placeholder="Pesquisar por email, nome ou documento..."
             className="border rounded-md px-4 py-2 w-64 focus:outline-none focus:ring-2 focus:ring-blue-500"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
           />
           <button
             onClick={() => setIsAdminModalOpen(true)}
@@ -177,12 +192,18 @@ export default function AdminUsers() {
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                       {new Date(account.created_at).toLocaleDateString()}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                      <button 
+                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium space-x-3">
+                      <button
                         onClick={() => openStatusModal(account)}
                         className="text-blue-600 hover:text-blue-900"
                       >
                         Gerenciar Status
+                      </button>
+                      <button
+                        onClick={() => setAuditAccount(account)}
+                        className="text-gray-600 hover:text-gray-900"
+                      >
+                        Auditoria
                       </button>
                     </td>
                   </tr>
@@ -204,7 +225,7 @@ export default function AdminUsers() {
             </button>
             <button
               onClick={() => setPage(p => p + 1)}
-              disabled={!data || data.data.length < 10}
+              disabled={!data || page * 10 >= (data.total ?? 0)}
               className="ml-3 relative inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-400"
             >
               Próximo
@@ -332,6 +353,43 @@ export default function AdminUsers() {
                 </div>
               </form>
             </div>
+          </div>
+        </div>
+      )}
+      {auditAccount && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-lg shadow-xl max-w-lg w-full p-6 space-y-4 max-h-[80vh] overflow-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-gray-900">
+                Auditoria — {auditAccount.email}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAuditAccount(null)}
+                className="text-gray-500 hover:text-gray-800 text-sm"
+              >
+                Fechar
+              </button>
+            </div>
+            {isLoadingAudit ? (
+              <p className="text-sm text-gray-500">Carregando histórico...</p>
+            ) : auditLogs.length === 0 ? (
+              <p className="text-sm text-gray-500">Nenhum evento de auditoria registrado.</p>
+            ) : (
+              <div className="space-y-3">
+                {auditLogs.map((log: any) => (
+                  <div key={log.id} className="border border-gray-200 rounded-md p-3 text-sm text-gray-700">
+                    <p className="font-medium">
+                      {log.previousStatus} → {log.newStatus}
+                    </p>
+                    <p className="text-gray-600">{log.reason}</p>
+                    <p className="text-xs text-gray-400 mt-1">
+                      Por {log.admin?.email || log.adminId} • {new Date(log.createdAt).toLocaleString('pt-BR')}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

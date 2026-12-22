@@ -1,8 +1,10 @@
 import {
   Controller,
+  Get,
   Post,
   Body,
   Param,
+  Query,
   UseGuards,
   Request,
 } from '@nestjs/common';
@@ -16,6 +18,21 @@ import { Role } from '../decorators/role.enum';
 export class DisputesController {
   constructor(private readonly disputesService: DisputesService) {}
 
+  @Get('admin/disputes')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.Admin)
+  async getDisputes(
+    @Query('page') page = '1',
+    @Query('limit') limit = '10',
+    @Query('status') status?: string,
+  ) {
+    return this.disputesService.getDisputes(
+      Number(page),
+      Number(limit),
+      status || undefined,
+    );
+  }
+
   @Post('disputes')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.Company)
@@ -24,7 +41,7 @@ export class DisputesController {
     @Body('transactionId') transactionId: string,
     @Body('reason') reason: string,
   ) {
-    const companyAccountId = req.user.accountId;
+    const companyAccountId = req.user.id;
     return this.disputesService.createDispute(
       transactionId,
       reason,
@@ -40,7 +57,7 @@ export class DisputesController {
     @Param('id') id: string,
     @Body('action') action: 'REFUND' | 'RELEASE',
   ) {
-    const adminId = req.user.accountId;
+    const adminId = req.user.id;
     return this.disputesService.resolveDispute(id, action, adminId);
   }
 }

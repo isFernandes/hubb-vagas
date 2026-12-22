@@ -120,7 +120,7 @@
 
 ### 1. Segurança, Compliance e LGPD
 - [x] Worker de Exclusão (LGPD): Fluxo de anonimização de dados caso o usuário exerça o "direito ao esquecimento".
-- [ ] Controle de Sessões Ativas: Painel de segurança para visualizar conexões logadas e revogar tokens JWT no Redis remotamente.
+- [x] Controle de Sessões Ativas: Painel de segurança para visualizar conexões logadas e revogar tokens JWT no Redis remotamente.
 
 ### 2. Inteligência, Matching e Triagem
 - [ ] Motor de Matching: Algoritmo de scoring para dar "match" e ordenar candidatos por afinidade com a vaga.

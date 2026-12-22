@@ -1,59 +1,43 @@
-import { render, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import Dashboard from './Dashboard';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
 
 vi.mock('@/lib/api', () => ({
-  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+  api: { get: vi.fn() },
 }));
 
-describe('Dashboard Component', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
-  it('renders and interacts to maximize coverage', async () => {
-    (api.get as any).mockResolvedValue({ data: { data: [{ id: '1', title: 'test', name: 'test', role: 'USER', email: 'test@t.com', status: 'ACTIVE', type: 'JOB', targetType: 'JOB' }], totalPages: 1, totalJobs: 5, totalApplications: 10, interviewsScheduled: 0, recentApplications: [], recentJobs: [] } });
-    (api.post as any).mockResolvedValue({ data: { id: '1' } });
-    (api.put as any).mockResolvedValue({ data: { id: '1' } });
-    (api.patch as any).mockResolvedValue({ data: { id: '1' } });
-    (api.delete as any).mockResolvedValue({ data: { id: '1' } });
+describe('Company Dashboard Page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.setItem('@HubbVagas:token', 'tok');
+    localStorage.setItem(
+      '@HubbVagas:user',
+      JSON.stringify({ id: '1', email: 'hr@acme.com', role: 'COMPANY', profileId: 'c1' }),
+    );
+  });
 
+  it('displays company jobs returned by API', async () => {
+    (api.get as any).mockResolvedValueOnce({
+      data: [{ id: 'j1', title: 'Bartender', location: 'SP', status: 'PUBLISHED', contractType: 'Diária' }],
+    });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { container } = render(
+
+    render(
       <QueryClientProvider client={qc}>
-        <BrowserRouter>
+        <MemoryRouter>
           <AuthProvider>
             <Dashboard />
           </AuthProvider>
-        </BrowserRouter>
-      </QueryClientProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
-    // Initial wait
-    await waitFor(() => expect(true).toBe(true));
-
-    const inputs = container.querySelectorAll('input');
-    inputs.forEach(input => {
-        try { fireEvent.change(input, { target: { value: 'test@example.com' } }); } catch(e) {}
+    await waitFor(() => {
+      expect(screen.getByText('Bartender')).toBeInTheDocument();
     });
-
-    const textareas = container.querySelectorAll('textarea');
-    textareas.forEach(ta => {
-        try { fireEvent.change(ta, { target: { value: 'test text' } }); } catch(e) {}
-    });
-
-    const selects = container.querySelectorAll('select');
-    selects.forEach(sel => {
-        try { fireEvent.change(sel, { target: { value: sel.options.length > 1 ? sel.options[1].value : 'test' } }); } catch(e) {}
-    });
-
-    const buttons = container.querySelectorAll('button');
-    buttons.forEach(btn => {
-        try { fireEvent.click(btn); } catch (e) {}
-    });
-    
-    // Final wait
-    await waitFor(() => expect(true).toBe(true));
   });
 });

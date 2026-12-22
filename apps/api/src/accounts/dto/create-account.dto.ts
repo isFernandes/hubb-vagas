@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { createZodDto } from 'nestjs-zod';
 
-const isValidCPF = (cpf: string) => {
+export const isValidCPF = (cpf: string) => {
   cpf = cpf.replace(/[^\d]+/g, '');
   if (cpf.length !== 11 || !!cpf.match(/(\d)\1{10}/)) return false;
   const cpfDigits = cpf.split('').map((el) => +el);
@@ -18,9 +19,10 @@ export const CreateAccountSchema = z
   .object({
     email: z.string().email(),
     password: z.string().min(8),
-    role: z.enum(['USER', 'ADMIN', 'COMPANY']),
+    role: z.enum(['USER', 'COMPANY']),
+    // Profile name (required for both USER and COMPANY)
+    name: z.string().min(2, 'Nome é obrigatório'),
     // User profile fields
-    name: z.string().optional(),
     bio: z.string().optional(),
     // Company profile fields
     cnpj: z.string().optional(),
@@ -46,8 +48,19 @@ export const CreateAccountSchema = z
         path: ['cpf'],
       });
     }
+    if (data.role === 'COMPANY') {
+      const cleanCnpj = (data.cnpj || '').replace(/\D/g, '');
+      if (cleanCnpj.length !== 14) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'CNPJ é obrigatório e deve conter 14 dígitos',
+          path: ['cnpj'],
+        });
+      }
+      if (data.contact === undefined) {
+        data.contact = '';
+      }
+    }
   });
-
-import { createZodDto } from 'nestjs-zod';
 
 export class CreateAccountDto extends createZodDto(CreateAccountSchema) {}

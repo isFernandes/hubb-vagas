@@ -7,22 +7,11 @@ export class PrismaApplicationsRepository implements ApplicationsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(data: { userId: string; jobId: string }): Promise<any> {
-    return this.prisma.$transaction(async (tx) => {
-      const application = await tx.application.create({
-        data: {
-          userId: data.userId,
-          jobId: data.jobId,
-        },
-      });
-
-      await tx.userApplications.create({
-        data: {
-          userId: data.userId,
-          applicationId: application.id,
-        },
-      });
-
-      return application;
+    return this.prisma.application.create({
+      data: {
+        userId: data.userId,
+        jobId: data.jobId,
+      },
     });
   }
 

@@ -53,6 +53,13 @@ describe('UsersController', () => {
           provide: 'RMQ_CLIENT',
           useValue: mockRmqClient,
         },
+        {
+          provide: 'REDIS_CLIENT',
+          useValue: {
+            scan: jest.fn().mockResolvedValue(['0', []]),
+            del: jest.fn().mockResolvedValue(0),
+          },
+        },
       ],
     }).compile();
 

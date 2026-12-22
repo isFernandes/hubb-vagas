@@ -1,59 +1,55 @@
-import { render, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import JobDetails from './JobDetails';
-import { AuthProvider } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
 
 vi.mock('@/lib/api', () => ({
-  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+  api: { get: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
 
-describe('JobDetails Component', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
-  it('renders and interacts to maximize coverage', async () => {
-    (api.get as any).mockResolvedValue({ data: { data: [{ id: '1', title: 'test', name: 'test', role: 'USER', email: 'test@t.com', status: 'ACTIVE', type: 'JOB', targetType: 'JOB' }], totalPages: 1, totalJobs: 5, totalApplications: 10, interviewsScheduled: 0, recentApplications: [], recentJobs: [] } });
-    (api.post as any).mockResolvedValue({ data: { id: '1' } });
-    (api.put as any).mockResolvedValue({ data: { id: '1' } });
-    (api.patch as any).mockResolvedValue({ data: { id: '1' } });
-    (api.delete as any).mockResolvedValue({ data: { id: '1' } });
+describe('Company JobDetails Page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
 
+  it('excludes STANDBY from main application count and hides approve button for REJECTED applicants', async () => {
+    (api.get as any).mockResolvedValueOnce({
+      data: {
+        id: 'job-1',
+        title: 'Chef Auxiliar',
+        description: 'Cozinha',
+        requirements: 'Agilidade',
+        location: 'SP',
+        contractType: 'Diária',
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        positionsAvailable: 2,
+        paymentAmountCents: 25000,
+        status: 'PUBLISHED',
+        transactions: [],
+        applications: [
+          { id: 'a1', status: 'REJECTED', createdAt: new Date().toISOString(), user: { id: 'u1', name: 'Carlos', account_id: 'acc1' } },
+          { id: 'a2', status: 'STANDBY', createdAt: new Date().toISOString(), user: { id: 'u2', name: 'Ana', account_id: 'acc2' } },
+        ],
+      },
+    });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { container } = render(
+
+    render(
       <QueryClientProvider client={qc}>
-        <BrowserRouter>
-          <AuthProvider>
-            <JobDetails />
-          </AuthProvider>
-        </BrowserRouter>
-      </QueryClientProvider>
+        <MemoryRouter initialEntries={['/dashboard/jobs/job-1']}>
+          <Routes>
+            <Route path="/dashboard/jobs/:id" element={<JobDetails />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
-    // Initial wait
-    await waitFor(() => expect(true).toBe(true));
-
-    const inputs = container.querySelectorAll('input');
-    inputs.forEach(input => {
-        try { fireEvent.change(input, { target: { value: 'test@example.com' } }); } catch(e) {}
+    await waitFor(() => {
+      expect(screen.getByText('Candidaturas (1)')).toBeInTheDocument();
+      expect(screen.getByText(/Fila de Espera \(Standby\) \(1\)/i)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Aprovar & Contratar/i })).not.toBeInTheDocument();
     });
-
-    const textareas = container.querySelectorAll('textarea');
-    textareas.forEach(ta => {
-        try { fireEvent.change(ta, { target: { value: 'test text' } }); } catch(e) {}
-    });
-
-    const selects = container.querySelectorAll('select');
-    selects.forEach(sel => {
-        try { fireEvent.change(sel, { target: { value: sel.options.length > 1 ? sel.options[1].value : 'test' } }); } catch(e) {}
-    });
-
-    const buttons = container.querySelectorAll('button');
-    buttons.forEach(btn => {
-        try { fireEvent.click(btn); } catch (e) {}
-    });
-    
-    // Final wait
-    await waitFor(() => expect(true).toBe(true));
   });
 });

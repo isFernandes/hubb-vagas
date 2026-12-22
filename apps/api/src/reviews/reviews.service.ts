@@ -20,6 +20,12 @@ export class ReviewsService {
     const direction =
       role === 'COMPANY' ? 'COMPANY_TO_USER' : 'USER_TO_COMPANY';
 
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      throw new BadRequestException(
+        'A nota deve ser um número inteiro entre 1 e 5.',
+      );
+    }
+
     const application = await this.prisma.application.findUnique({
       where: { id: applicationId },
       include: { job: true },
@@ -29,12 +35,13 @@ export class ReviewsService {
       throw new BadRequestException('Application not found');
     }
 
-    if (
-      application.status !== 'APPROVED' ||
-      application.job.status !== 'CLOSED_HIRED'
-    ) {
+    const canReviewJob =
+      application.job.status === 'CLOSED_HIRED' ||
+      application.job.positionsAvailable > 1;
+
+    if (application.status !== 'APPROVED' || !canReviewJob) {
       throw new BadRequestException(
-        'Application must be APPROVED and Job must be CLOSED_HIRED',
+        'Application must be APPROVED and Job must be CLOSED_HIRED (or multi-position)',
       );
     }
 
@@ -79,55 +86,45 @@ export class ReviewsService {
     return review;
   }
 
-  private async updateUserRating(userId: string) {
-    const apps = await this.prisma.application.findMany({
-      where: { userId },
-      select: { id: true },
+  async recalculateUserRating(userId: string) {
+    const agg = await this.prisma.review.aggregate({
+      where: {
+        direction: 'COMPANY_TO_USER',
+        application: { userId },
+      },
+      _avg: { rating: true },
+      _count: { rating: true },
     });
-    const appIds = apps.map((a) => a.id);
-
-    const reviews = await this.prisma.review.findMany({
-      where: { applicationId: { in: appIds }, direction: 'COMPANY_TO_USER' },
-    });
-
-    const reviewCount = reviews.length;
-    const averageRating =
-      reviewCount > 0
-        ? reviews.reduce((acc, curr) => acc + curr.rating, 0) / reviewCount
-        : 0;
 
     await this.prisma.user.update({
       where: { id: userId },
-      data: { reviewCount, averageRating },
+      data: {
+        reviewCount: agg._count.rating || 0,
+        averageRating: agg._avg.rating || 0,
+      },
     });
   }
 
+  private async updateUserRating(userId: string) {
+    await this.recalculateUserRating(userId);
+  }
+
   private async updateCompanyRating(companyId: string) {
-    const jobs = await this.prisma.job.findMany({
-      where: { companyId },
-      select: { id: true },
+    const agg = await this.prisma.review.aggregate({
+      where: {
+        direction: 'USER_TO_COMPANY',
+        application: { job: { companyId } },
+      },
+      _avg: { rating: true },
+      _count: { rating: true },
     });
-    const jobIds = jobs.map((j) => j.id);
-
-    const apps = await this.prisma.application.findMany({
-      where: { jobId: { in: jobIds } },
-      select: { id: true },
-    });
-    const appIds = apps.map((a) => a.id);
-
-    const reviews = await this.prisma.review.findMany({
-      where: { applicationId: { in: appIds }, direction: 'USER_TO_COMPANY' },
-    });
-
-    const reviewCount = reviews.length;
-    const averageRating =
-      reviewCount > 0
-        ? reviews.reduce((acc, curr) => acc + curr.rating, 0) / reviewCount
-        : 0;
 
     await this.prisma.company.update({
       where: { id: companyId },
-      data: { reviewCount, averageRating },
+      data: {
+        reviewCount: agg._count.rating || 0,
+        averageRating: agg._avg.rating || 0,
+      },
     });
   }
 

@@ -5,7 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 export const AdminRouteGuard = ({ children }: { children: ReactNode }) => {
   const { user, isAuthenticated } = useAuth();
 
-  if (!isAuthenticated || user?.role !== 'ADMIN') {
+  if (!isAuthenticated || String(user?.role || '').toUpperCase() !== 'ADMIN') {
     return <Navigate to="/" replace />;
   }
 

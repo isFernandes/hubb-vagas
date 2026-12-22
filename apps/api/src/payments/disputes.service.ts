@@ -2,14 +2,66 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
-  Inject,
 } from '@nestjs/common';
 import { PrismaService } from '../infra/prisma/prisma.service';
 import { TransactionStatus } from '../infra/prisma/generated/client';
+import { PaymentsService } from './payments.service';
 
 @Injectable()
 export class DisputesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly paymentsService: PaymentsService,
+  ) {}
+
+  async getDisputes(page = 1, limit = 10, status?: string) {
+    const safePage = Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
+    const safeLimit =
+      Number.isFinite(limit) && limit > 0 && limit <= 100
+        ? Math.floor(limit)
+        : 10;
+    const skip = (safePage - 1) * safeLimit;
+
+    const where: any = status
+      ? { status: status as TransactionStatus }
+      : {
+          OR: [
+            { status: { in: ['DISPUTED', 'REFUNDED'] as TransactionStatus[] } },
+            { reports: { some: { reportedTransactionId: { not: null } } } },
+          ],
+        };
+
+    const [data, total] = await Promise.all([
+      this.prisma.transaction.findMany({
+        where,
+        skip,
+        take: safeLimit,
+        include: {
+          job: {
+            include: {
+              company: {
+                select: { id: true, name: true, account_id: true },
+              },
+            },
+          },
+          application: {
+            include: {
+              user: {
+                select: { id: true, name: true, account_id: true },
+              },
+            },
+          },
+          reports: {
+            orderBy: { createdAt: 'desc' },
+          },
+        },
+        orderBy: { updatedAt: 'desc' },
+      }),
+      this.prisma.transaction.count({ where }),
+    ]);
+
+    return { data, total, page: safePage, limit: safeLimit };
+  }
 
   async createDispute(
     transactionId: string,
@@ -28,7 +80,6 @@ export class DisputesService {
       );
     }
 
-    // Verify company owns the job
     if (transaction.job.company.account_id !== companyAccountId) {
       throw new BadRequestException(
         'Apenas o criador da vaga pode abrir uma disputa.',
@@ -36,13 +87,11 @@ export class DisputesService {
     }
 
     const result = await this.prisma.$transaction(async (tx) => {
-      // Update transaction
       const updatedTx = await tx.transaction.update({
         where: { id: transactionId },
         data: { status: 'DISPUTED' },
       });
 
-      // Create a moderation ticket (Report)
       await tx.report.create({
         data: {
           reporterId: companyAccountId,
@@ -76,8 +125,9 @@ export class DisputesService {
     let newStatus: TransactionStatus;
 
     if (action === 'REFUND') {
-      // In a real scenario we would call MercadoPago refund API here
-      // await this.mercadoPagoService.refundPayment(transaction.paymentId);
+      if (transaction.paymentId) {
+        await this.paymentsService.refundPayment(transaction.paymentId);
+      }
       newStatus = 'REFUNDED';
     } else if (action === 'RELEASE') {
       newStatus = 'APPROVED';
@@ -91,21 +141,17 @@ export class DisputesService {
         data: { status: newStatus },
       });
 
-      // Find the associated report to resolve it
-      const reports = await tx.report.findMany({
-        where: { reportedTransactionId: transactionId, status: 'PENDING' },
+      await tx.report.updateMany({
+        where: {
+          reportedTransactionId: transactionId,
+          status: { in: ['PENDING', 'INVESTIGATING'] },
+        },
+        data: {
+          status: 'RESOLVED',
+          resolvedById: adminId,
+          resolutionNotes: `Resolvido via ação administrativa financeira: ${action}`,
+        },
       });
-
-      if (reports.length > 0) {
-        await tx.report.update({
-          where: { id: reports[0].id },
-          data: {
-            status: 'RESOLVED',
-            resolvedById: adminId,
-            resolutionNotes: `Resolvido via ação administrativa financeira: ${action}`,
-          },
-        });
-      }
 
       return updatedTx;
     });

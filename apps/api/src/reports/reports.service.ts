@@ -1,4 +1,8 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { PrismaService } from '../infra/prisma/prisma.service';
 import { ReportType } from '../infra/prisma/generated/client';
 
@@ -17,6 +21,20 @@ export class ReportsService {
       if (!reportedAccountId || !reportedJobId) {
         throw new BadRequestException(
           'Reporte de NO_SHOW requer candidato e vaga identificados.',
+        );
+      }
+
+      const job =
+        typeof this.prisma.job?.findUnique === 'function'
+          ? await this.prisma.job.findUnique({
+              where: { id: reportedJobId },
+              include: { company: true },
+            })
+          : null;
+
+      if (job && job.company?.account_id !== reporterId) {
+        throw new ForbiddenException(
+          'Apenas a empresa responsável pela vaga pode reportar No-Show.',
         );
       }
 

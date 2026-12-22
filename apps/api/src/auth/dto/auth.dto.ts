@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { createZodDto } from 'nestjs-zod';
 
 export const authSchema = z.object({
   email: z
@@ -8,4 +9,4 @@ export const authSchema = z.object({
   password: z.string().min(1, 'A senha é obrigatória.'),
 });
 
-export type AuthDto = z.infer<typeof authSchema>;
+export class AuthDto extends createZodDto(authSchema) {}

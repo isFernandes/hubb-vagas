@@ -14,6 +14,7 @@ export const createJobSchema = z.object({
   latitude: z.number().optional(),
   longitude: z.number().optional(),
   enableStandby: z.boolean().optional().default(false),
+  status: z.enum(['DRAFT', 'PUBLISHED']).optional().default('PUBLISHED'),
 });
 
 export type CreateJobDto = z.infer<typeof createJobSchema>;

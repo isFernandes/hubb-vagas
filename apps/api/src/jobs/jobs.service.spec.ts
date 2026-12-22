@@ -72,6 +72,9 @@ describe('JobsService', () => {
             application: {
               count: jest.fn(),
             },
+            transaction: {
+              count: jest.fn().mockResolvedValue(0),
+            },
             globalConfig: {
               findFirst: jest
                 .fn()
@@ -232,5 +235,83 @@ describe('JobsService', () => {
         'account-1',
       ),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('should block remove when job has linked financial transactions', async () => {
+    repository.findById.mockResolvedValue(mockJob);
+    jest.spyOn(prismaService.transaction, 'count').mockResolvedValue(1);
+
+    await expect(service.remove('job-1', 'company-1')).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(repository.remove).not.toHaveBeenCalled();
+  });
+
+  it('should strip other applicants and transactions in findOne for non-owners', async () => {
+    repository.findById.mockResolvedValue({
+      ...mockJob,
+      status: JobStatus.PUBLISHED,
+      transactions: [{ id: 'tx-1', amountCents: 10000 }],
+      applications: [
+        {
+          id: 'app-1',
+          userId: 'user-1',
+          status: 'APPLIED',
+          user: { id: 'user-1', name: 'Alice', cpf: '12345678900' },
+        },
+        {
+          id: 'app-2',
+          userId: 'user-2',
+          status: 'APPROVED',
+          user: { id: 'user-2', name: 'Bob', cpf: '99988877766' },
+        },
+      ],
+    });
+
+    const result = await service.findOne('job-1', {
+      id: 'acc-1',
+      role: 'USER',
+      profileId: 'user-1',
+    });
+
+    expect(result.transactions).toBeUndefined();
+    expect(result.approvedCount).toBe(1);
+    expect(result.applications).toHaveLength(1);
+    expect(result.applications[0].userId).toBe('user-1');
+    expect(result.applications[0].user.cpf).toBeUndefined();
+  });
+
+  it('should strip applicant CPF and coordinates in findOne for job owners', async () => {
+    repository.findById.mockResolvedValue({
+      ...mockJob,
+      status: JobStatus.PUBLISHED,
+      transactions: [{ id: 'tx-1', amountCents: 10000 }],
+      applications: [
+        {
+          id: 'app-1',
+          userId: 'user-1',
+          status: 'APPLIED',
+          user: {
+            id: 'user-1',
+            name: 'Alice',
+            cpf: '12345678900',
+            latitude: -23.5,
+            longitude: -46.6,
+          },
+        },
+      ],
+    });
+
+    const result = await service.findOne('job-1', {
+      id: 'acc-company',
+      role: 'COMPANY',
+      profileId: 'company-1',
+    });
+
+    expect(result.transactions).toHaveLength(1);
+    expect(result.applications).toHaveLength(1);
+    expect(result.applications[0].user.cpf).toBeUndefined();
+    expect(result.applications[0].user.latitude).toBeUndefined();
+    expect(result.applications[0].user.longitude).toBeUndefined();
   });
 });

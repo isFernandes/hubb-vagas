@@ -6,12 +6,22 @@ import { JsonLoggerService } from './infra/logger/json-logger.service';
 import { LoggingInterceptor } from './infra/logger/logging.interceptor';
 import { ZodValidationPipe } from 'nestjs-zod';
 import { PrismaClientExceptionFilter } from './infra/filters/prisma-client-exception.filter';
+import { json, urlencoded } from 'express';
+import helmet from 'helmet';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     bufferLogs: true,
   });
-  app.enableCors();
+  app.use(helmet());
+  app.use(json({ limit: '1mb' }));
+  app.use(urlencoded({ extended: true, limit: '1mb' }));
+  app.enableCors({
+    origin: process.env.FRONTEND_URL
+      ? process.env.FRONTEND_URL.split(',').map((o) => o.trim())
+      : true,
+    credentials: true,
+  });
   app.enableShutdownHooks();
   app.useLogger(new JsonLoggerService());
   app.useGlobalInterceptors(new LoggingInterceptor());
@@ -31,8 +41,14 @@ async function bootstrap() {
     options: {
       urls: [rabbitmqUrl],
       queue: 'accounts_queue',
+      noAck: false,
+      prefetchCount: 10,
       queueOptions: {
-        durable: false,
+        durable: true,
+        arguments: {
+          'x-dead-letter-exchange': '',
+          'x-dead-letter-routing-key': 'accounts_queue_dlq',
+        },
       },
     },
   });
@@ -42,8 +58,14 @@ async function bootstrap() {
     options: {
       urls: [rabbitmqUrl],
       queue: 'hubb_events_queue',
+      noAck: false,
+      prefetchCount: 10,
       queueOptions: {
-        durable: false,
+        durable: true,
+        arguments: {
+          'x-dead-letter-exchange': '',
+          'x-dead-letter-routing-key': 'hubb_events_queue_dlq',
+        },
       },
     },
   });

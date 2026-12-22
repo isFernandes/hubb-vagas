@@ -36,6 +36,11 @@ export class AdminController {
     return this.adminService.getUsers(Number(page), Number(limit), search);
   }
 
+  @Get('users/:id/audit-logs')
+  getUserAuditLogs(@Param('id') id: string) {
+    return this.adminService.getUserAuditLogs(id);
+  }
+
   @Patch('users/:id/status')
   updateUserStatus(
     @Param('id') id: string,
@@ -97,11 +102,16 @@ export class AdminController {
     return this.adminService.createAdmin(body.email, body.passwordPlain);
   }
 
+  @Get('me/profile')
+  getProfile(@Request() req: any) {
+    return this.adminService.getProfile(req.user.id);
+  }
+
   @Patch('me/profile')
   updateProfile(
     @Request() req: any,
-    @Body() body: { name?: string; avatarUrl?: string },
+    @Body() body: { name?: string; avatarUrl?: string | null },
   ) {
-    return this.adminService.updateProfile(req.user.profileId, body);
+    return this.adminService.updateProfile(req.user.id, body);
   }
 }

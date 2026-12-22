@@ -23,8 +23,8 @@ A plataforma serve a duas personas principais:
 O sistema foi desenhado com o conceito de **Monorepo** (gerenciado via [Turborepo](https://turbo.build/)), provendo um compartilhamento ágil e ferramentas de build unificadas, respeitando boas práticas de Clean Architecture no backend.
 
 ### 2.1 Stack Tecnológica
-- **Frontend (Web)**: Vite + React 19 + TypeScript. UI minimalista usando Tailwind CSS (v4) e [Shadcn UI](https://ui.shadcn.com/) para componentização de alto nível. Testes via Vitest e Testing Library.
-- **Backend (API)**: [NestJS](https://nestjs.com/) framework utilizando TypeScript. Orientado a módulos e repositórios. Testes robustos via Jest.
+- **Frontend (Web)**: Vite + React 19 + TypeScript. UI minimalista usando Tailwind CSS v4 (`@tailwindcss/vite`) e [Shadcn UI](https://ui.shadcn.com/) para componentização de alto nível. Testes via Vitest (`happy-dom`) e Testing Library.
+- **Backend (API)**: [NestJS](https://nestjs.com/) framework utilizando TypeScript. Orientado a módulos e repositórios. Testes unitários via Vitest.
 - **Banco de Dados Relacional**: PostgreSQL, gerenciado de ponta a ponta pelo [Prisma ORM](https://www.prisma.io/).
 - **Mensageria / Event-Driven**: RabbitMQ.
 - **Cache & Distribuição de Lock**: Redis.

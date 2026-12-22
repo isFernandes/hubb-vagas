@@ -1,26 +1,20 @@
 import {
   Controller,
   Get,
-  Post,
   Body,
   Patch,
   Param,
   Delete,
   UseGuards,
   Request,
+  ForbiddenException,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
-import { CreateUserDto } from './dto/create-user.dto';
-import {
-  UpdateUserDto,
-  UpdateUserProfileDto,
-  updateUserProfileSchema,
-} from './dto/update-user.dto';
+import { UpdateUserDto, UpdateUserProfileDto } from './dto/update-user.dto';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
 import { Roles } from '../decorators/roles.decorator';
 import { Role } from '../decorators/role.enum';
-import { ZodValidationPipe } from '../infra/pipes/zod-validation.pipe';
 
 @Controller('users')
 export class UsersController {
@@ -33,27 +27,39 @@ export class UsersController {
     return this.usersService.findAll();
   }
 
+  @Get('me')
+  @Roles(Role.User)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  findMe(@Request() req) {
+    return this.usersService.findOne(req.user.profileId);
+  }
+
   @Get(':id')
   @UseGuards(JwtAuthGuard)
-  findOne(@Param('id') id: string) {
+  findOne(@Param('id') id: string, @Request() req) {
+    if (req.user.role !== Role.Admin && req.user.profileId !== id) {
+      throw new ForbiddenException('Acesso negado');
+    }
     return this.usersService.findOne(id);
   }
 
   @Patch('me')
   @Roles(Role.User)
   @UseGuards(JwtAuthGuard, RolesGuard)
-  updateProfile(
-    @Request() req,
-    @Body(new ZodValidationPipe(updateUserProfileSchema))
-    updateDto: UpdateUserProfileDto,
-  ) {
-    console.log(updateDto);
+  updateProfile(@Request() req, @Body() updateDto: UpdateUserProfileDto) {
     return this.usersService.update(req.user.profileId, updateDto);
   }
 
   @Patch(':id')
   @UseGuards(JwtAuthGuard)
-  update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
+  update(
+    @Param('id') id: string,
+    @Body() updateUserDto: UpdateUserDto,
+    @Request() req,
+  ) {
+    if (req.user.role !== Role.Admin && req.user.profileId !== id) {
+      throw new ForbiddenException('Acesso negado');
+    }
     return this.usersService.update(id, updateUserDto);
   }
 

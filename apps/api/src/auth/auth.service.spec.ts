@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AuthService } from './auth.service';
-import { UnauthorizedException } from '@nestjs/common';
+import { UnauthorizedException, ForbiddenException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 
 vi.mock('bcrypt', () => ({
@@ -26,6 +26,8 @@ describe('AuthService', () => {
     redis = {
       get: vi.fn(),
       setex: vi.fn().mockResolvedValue('OK'),
+      del: vi.fn().mockResolvedValue(1),
+      scan: vi.fn().mockResolvedValue(['0', []]),
     };
 
     service = new AuthService(prisma, jwtService, redis);
@@ -80,6 +82,8 @@ describe('AuthService', () => {
       );
 
       expect(result.access_token).toBe('mock_jwt_token');
+      expect(result.jti).toBeDefined();
+      expect(typeof result.jti).toBe('string');
       expect(result.user).toEqual({
         id: 'user-123',
         email: 'test@example.com',
@@ -104,6 +108,51 @@ describe('AuthService', () => {
       expect(sessionData.ip).toBe('192.168.1.1');
       expect(sessionData.userAgent).toBe('Mozilla/5.0');
       expect(sessionData.createdAt).toBeDefined();
+    });
+
+    it('should throw ForbiddenException if account is SUSPENDED or BANNED', async () => {
+      prisma.account.findUnique.mockResolvedValue({
+        id: 'user-banned',
+        email: 'banned@example.com',
+        password: 'hashedpassword',
+        role: 'USER',
+        status: 'BANNED',
+        user: { id: 'profile-1' },
+      });
+      (bcrypt.compare as any).mockResolvedValue(true);
+
+      await expect(
+        service.login({
+          email: 'banned@example.com',
+          password: 'password123',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(redis.setex).not.toHaveBeenCalled();
+    });
+
+    it('should resolve profileId for ADMIN accounts', async () => {
+      prisma.account.findUnique.mockResolvedValue({
+        id: 'admin-1',
+        email: 'admin@example.com',
+        password: 'hashedpassword',
+        role: 'ADMIN',
+        status: 'ACTIVE',
+        adminProfile: { id: 'admin-profile-1' },
+      });
+      (bcrypt.compare as any).mockResolvedValue(true);
+
+      const result = await service.login({
+        email: 'admin@example.com',
+        password: 'password123',
+      });
+
+      expect(result.user.profileId).toBe('admin-profile-1');
+    });
+
+    it('should delete Redis session key on logout', async () => {
+      await service.logout('user-123', 'jti-abc');
+      expect(redis.del).toHaveBeenCalledWith('user:sessions:user-123:jti-abc');
     });
 
     it('should fallback to default client info if ip/userAgent not provided', async () => {

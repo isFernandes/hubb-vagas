@@ -44,6 +44,12 @@ export class ApplicationsService {
       );
     }
 
+    if (job.expiresAt && new Date(job.expiresAt) <= new Date()) {
+      throw new BadRequestException(
+        'Esta vaga já expirou e não aceita mais candidaturas.',
+      );
+    }
+
     const existingApplication =
       await this.applicationsRepository.findByUserAndJob(userId, jobId);
     if (existingApplication) {
@@ -160,7 +166,10 @@ export class ApplicationsService {
   async cancelApplication(applicationId: string, userId: string) {
     const application = await this.prisma.application.findUnique({
       where: { id: applicationId },
-      include: { job: true, user: true },
+      include: {
+        job: { include: { company: { include: { account: true } } } },
+        user: true,
+      },
     });
 
     if (!application) {
@@ -184,27 +193,62 @@ export class ApplicationsService {
 
     const wasApproved = application.status === 'APPROVED';
 
-    // Penalty logic for APPROVED cancellations close to executionDate
+    // Persist penalty as a Review so future review recalculations never wipe it out
     if (wasApproved && application.job.executionDate) {
       const now = Date.now();
-      const executionTime = application.job.executionDate.getTime();
+      const executionTime = new Date(application.job.executionDate).getTime();
       const hoursDiff = (executionTime - now) / (1000 * 60 * 60);
 
-      let penalty = 0;
-      if (hoursDiff > 0) {
-        if (hoursDiff < 5) {
-          penalty = 1.5;
-        } else if (hoursDiff < 24) {
-          penalty = 1.0;
-        }
-      }
+      if (hoursDiff < 24) {
+        const penaltyComment =
+          hoursDiff <= 0
+            ? 'Penalidade automática: cancelamento após início do serviço'
+            : 'Penalidade automática: cancelamento em cima da hora (<24h)';
 
-      if (penalty > 0) {
-        const newRating = Math.max(0, application.user.averageRating - penalty);
-        await this.prisma.user.update({
-          where: { id: userId },
-          data: { averageRating: newRating },
-        });
+        if (typeof this.prisma.review?.upsert === 'function') {
+          await this.prisma.review.upsert({
+            where: {
+              applicationId_direction: {
+                applicationId,
+                direction: 'COMPANY_TO_USER',
+              },
+            },
+            update: { rating: 1, comment: penaltyComment },
+            create: {
+              applicationId,
+              direction: 'COMPANY_TO_USER',
+              rating: 1,
+              comment: penaltyComment,
+            },
+          });
+
+          const agg = await this.prisma.review.aggregate({
+            where: {
+              direction: 'COMPANY_TO_USER',
+              application: { userId },
+            },
+            _avg: { rating: true },
+            _count: { rating: true },
+          });
+
+          await this.prisma.user.update({
+            where: { id: userId },
+            data: {
+              averageRating: agg._avg.rating || 0,
+              reviewCount: agg._count.rating || 0,
+            },
+          });
+        } else {
+          const penalty = hoursDiff < 5 ? 1.5 : 1.0;
+          const newRating = Math.max(
+            0,
+            application.user.averageRating - penalty,
+          );
+          await this.prisma.user.update({
+            where: { id: userId },
+            data: { averageRating: newRating },
+          });
+        }
       }
     }
 
@@ -220,11 +264,16 @@ export class ApplicationsService {
     this.client.emit('application_cancelled', {
       applicationId,
       jobId: application.jobId,
+      jobTitle: application.job.title,
+      companyEmail: application.job.company?.account?.email,
       userId,
     });
 
     try {
       await this.redis.del(`job:detail:${application.jobId}`);
+      if (typeof (this.redis as any).incr === 'function') {
+        await this.redis.incr('job:list:version');
+      }
     } catch (e) {
       console.error(
         `[Redis Error] Failed to invalidate cache for job:detail:${application.jobId}`,

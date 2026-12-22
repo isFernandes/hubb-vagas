@@ -9,6 +9,7 @@ import {
   UseGuards,
   Request,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { AccountsService } from './accounts.service';
 import { CreateAccountDto } from './dto/create-account.dto';
@@ -30,11 +31,14 @@ export class AccountsController {
   @Post()
   async create(@Body() createAccountDto: CreateAccountDto) {
     if (createAccountDto.role === 'COMPANY' && createAccountDto.cnpj) {
-      const cleanCnpj = createAccountDto.cnpj.replace(/[.\-/]/g, '');
+      const cleanCnpj = createAccountDto.cnpj.replace(/\D/g, '');
       try {
         const res = await fetch(
           `https://brasilapi.com.br/api/cnpj/v1/${cleanCnpj}`,
-          { headers: { 'User-Agent': 'HubbVagas/1.0' } },
+          {
+            headers: { 'User-Agent': 'HubbVagas/1.0' },
+            signal: AbortSignal.timeout(5000),
+          },
         );
         if (!res.ok) {
           throw new BadRequestException(
@@ -58,9 +62,18 @@ export class AccountsController {
     return this.accountsService.findAll();
   }
 
+  @Get('me')
+  @UseGuards(JwtAuthGuard)
+  findMe(@Request() req) {
+    return this.accountsService.findOne(req.user.id);
+  }
+
   @Get(':id')
   @UseGuards(JwtAuthGuard)
-  findOne(@Param('id') id: string) {
+  findOne(@Param('id') id: string, @Request() req) {
+    if (req.user.role !== Role.Admin && req.user.id !== id) {
+      throw new ForbiddenException('Acesso negado');
+    }
     return this.accountsService.findOne(id);
   }
 
@@ -76,7 +89,14 @@ export class AccountsController {
 
   @Patch(':id')
   @UseGuards(JwtAuthGuard)
-  update(@Param('id') id: string, @Body() updateAccountDto: UpdateAccountDto) {
+  update(
+    @Param('id') id: string,
+    @Body() updateAccountDto: UpdateAccountDto,
+    @Request() req,
+  ) {
+    if (req.user.role !== Role.Admin && req.user.id !== id) {
+      throw new ForbiddenException('Acesso negado');
+    }
     return this.accountsService.update(id, updateAccountDto);
   }
 

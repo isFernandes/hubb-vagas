@@ -18,7 +18,11 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
             ],
             queue: 'accounts_queue',
             queueOptions: {
-              durable: false,
+              durable: true,
+              arguments: {
+                'x-dead-letter-exchange': '',
+                'x-dead-letter-routing-key': 'accounts_queue_dlq',
+              },
             },
           },
         }),
@@ -36,7 +40,11 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
             ],
             queue: 'hubb_events_queue',
             queueOptions: {
-              durable: false,
+              durable: true,
+              arguments: {
+                'x-dead-letter-exchange': '',
+                'x-dead-letter-routing-key': 'hubb_events_queue_dlq',
+              },
             },
           },
         }),

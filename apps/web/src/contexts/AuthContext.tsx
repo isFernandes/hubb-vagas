@@ -1,23 +1,26 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { api } from '@/lib/api';
 
-interface User {
+export interface User {
   id: string;
   email: string;
   role: 'COMPANY' | 'USER' | 'ADMIN';
-  profileId: string;
+  profileId?: string;
 }
 
 interface AuthContextData {
   user: User | null;
   login: (token: string, user: User) => void;
-  logout: () => void;
+  logout: (redirectTo?: string) => void;
   isAuthenticated: boolean;
 }
 
 const AuthContext = createContext<AuthContextData>({} as AuthContextData);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(() => {
     const storedToken = localStorage.getItem('@HubbVagas:token');
     const storedUser = localStorage.getItem('@HubbVagas:user');
@@ -35,27 +38,48 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
   const navigate = useNavigate();
 
+  const clearSession = useCallback(
+    (redirectTo = '/login') => {
+      localStorage.removeItem('@HubbVagas:token');
+      localStorage.removeItem('@HubbVagas:user');
+      queryClient.clear();
+      setUser(null);
+      navigate(redirectTo, { replace: true });
+    },
+    [navigate, queryClient],
+  );
+
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      clearSession('/login');
+    };
+    window.addEventListener('auth:unauthorized', handleUnauthorized);
+    return () => {
+      window.removeEventListener('auth:unauthorized', handleUnauthorized);
+    };
+  }, [clearSession]);
+
   const login = (token: string, loggedUser: User) => {
     localStorage.setItem('@HubbVagas:token', token);
     localStorage.setItem('@HubbVagas:user', JSON.stringify(loggedUser));
     setUser(loggedUser);
-    
-    // Ensure case-insensitivity since Prisma returns 'Company' while TS type is 'COMPANY'
+
     const userRole = String(loggedUser.role).toUpperCase();
     if (userRole === 'ADMIN') {
-      navigate('/admin');
+      navigate('/admin', { replace: true });
     } else if (userRole === 'COMPANY') {
-      navigate('/dashboard');
+      navigate('/dashboard', { replace: true });
     } else {
-      navigate('/jobs');
+      navigate('/jobs', { replace: true });
     }
   };
 
-  const logout = () => {
-    localStorage.removeItem('@HubbVagas:token');
-    localStorage.removeItem('@HubbVagas:user');
-    setUser(null);
-    navigate('/login');
+  const logout = (redirectTo = '/login') => {
+    const token = localStorage.getItem('@HubbVagas:token');
+    if (token) {
+      api.post('/auth/logout').catch(() => {});
+    }
+    clearSession(redirectTo);
   };
 
   return (

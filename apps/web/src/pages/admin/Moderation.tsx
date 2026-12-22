@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { toast } from 'sonner';
@@ -75,9 +75,11 @@ export default function AdminModeration() {
     mutation.mutate();
   };
 
-  if (isError) {
-    toast.error('Falha ao carregar denúncias');
-  }
+  useEffect(() => {
+    if (isError) {
+      toast.error('Falha ao carregar denúncias');
+    }
+  }, [isError]);
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -97,7 +99,10 @@ export default function AdminModeration() {
           <select
             className="border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
           >
             <option value="">Todos os Status</option>
             <option value="PENDING">Pendente</option>
@@ -184,7 +189,7 @@ export default function AdminModeration() {
             </button>
             <button
               onClick={() => setPage(p => p + 1)}
-              disabled={!data || data.data.length < 10}
+              disabled={!data || page * 10 >= (data.total ?? 0)}
               className="ml-3 relative inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-400"
             >
               Próximo

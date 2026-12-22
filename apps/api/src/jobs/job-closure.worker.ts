@@ -1,6 +1,13 @@
-import { Controller, Inject } from '@nestjs/common';
-import { EventPattern, Payload, ClientProxy } from '@nestjs/microservices';
+import { Controller, Inject, Logger } from '@nestjs/common';
+import {
+  Ctx,
+  EventPattern,
+  Payload,
+  ClientProxy,
+  RmqContext,
+} from '@nestjs/microservices';
 import { LockService } from '../infra/redis/lock.service';
+import { ackMessage, nackMessage } from '../infra/messaging/rmq-ack.util';
 import { JobsRepository } from '../repositories/jobs.repository';
 import { JobStatusHistoryRepository } from '../repositories/jobStatusHistory.repository';
 import { PrismaService } from '../infra/prisma/prisma.service';
@@ -10,6 +17,8 @@ import { Redis } from 'ioredis';
 
 @Controller()
 export class JobClosureWorker {
+  private readonly logger = new Logger(JobClosureWorker.name);
+
   constructor(
     private readonly lockService: LockService,
     private readonly jobsRepository: JobsRepository,
@@ -19,106 +28,164 @@ export class JobClosureWorker {
     @Inject('REDIS_CLIENT') private readonly redis: Redis,
   ) {}
 
+  private async invalidateCaches(jobId: string) {
+    try {
+      await this.redis.del(`job:detail:${jobId}`);
+      if (typeof (this.redis as any).incr === 'function') {
+        await this.redis.incr('job:list:version');
+      }
+    } catch (e) {
+      this.logger.error(
+        `[Redis Error] Failed to invalidate cache for job ${jobId}`,
+        (e as Error)?.stack,
+      );
+    }
+  }
+
   @EventPattern('application_approved')
   async handleApplicationApproved(
     @Payload() data: { jobId: string; appId: string; companyId: string },
+    @Ctx() context?: RmqContext,
   ) {
     const { jobId, appId } = data;
-    const lockKey = `job-lock:${jobId}`;
+    const jobLockKey = `job-lock:${jobId}`;
+    let userLockKey: string | null = null;
 
-    const acquired = await this.lockService.acquireLock(lockKey, 30);
-    if (!acquired) {
-      console.log(
-        `[JobClosureWorker] Job ${jobId} is already locked. Skipping.`,
+    const jobLockToken = await this.lockService.acquireLock(jobLockKey, 30);
+    if (!jobLockToken) {
+      this.logger.warn(
+        `[JobClosureWorker] Job ${jobId} is already locked. Requeuing.`,
       );
+      nackMessage(context, true);
       return;
     }
 
+    let userLockToken: string | null = null;
+
     try {
       const job = await this.jobsRepository.findById(jobId);
-      if (job && job.status === JobStatus.PUBLISHED) {
-        const targetApp = await this.prisma.application.findUnique({
-          where: { id: appId },
+      if (!job || job.status !== JobStatus.PUBLISHED) {
+        ackMessage(context);
+        return;
+      }
+
+      const targetApp = await this.prisma.application.findUnique({
+        where: { id: appId },
+        include: { user: { include: { account: true } } },
+      });
+
+      if (!targetApp) {
+        this.logger.warn(`[JobClosureWorker] Application ${appId} not found.`);
+        ackMessage(context);
+        return;
+      }
+
+      // Idempotency guard: do not re-process already handled applications
+      if (
+        targetApp.status !== 'APPLIED' &&
+        targetApp.status !== 'SCREENING'
+      ) {
+        this.logger.log(
+          `[JobClosureWorker] Application ${appId} already has status ${targetApp.status}. Skipping.`,
+        );
+        ackMessage(context);
+        return;
+      }
+
+      // Acquire candidate-level lock to prevent cross-job schedule race condition
+      userLockKey = `user-lock:${targetApp.userId}`;
+      userLockToken = await this.lockService.acquireLock(userLockKey, 30);
+      if (!userLockToken) {
+        this.logger.warn(
+          `[JobClosureWorker] User ${targetApp.userId} is currently locked. Requeuing.`,
+        );
+        nackMessage(context, true);
+        return;
+      }
+
+      // Check if candidate already has an overlapping APPROVED application
+      if (job.executionDate && job.durationHours) {
+        const targetStart = new Date(job.executionDate).getTime();
+        const targetEnd = targetStart + job.durationHours * 60 * 60 * 1000;
+
+        const overlappingApps = await this.prisma.application.findMany({
+          where: {
+            userId: targetApp.userId,
+            status: 'APPROVED',
+            id: { not: appId },
+            job: {
+              executionDate: { not: null },
+              durationHours: { not: null },
+            },
+          },
+          include: { job: true },
         });
 
-        if (!targetApp) {
-          console.log(`[JobClosureWorker] Application ${appId} not found.`);
+        let hasConflict = false;
+        for (const app of overlappingApps) {
+          if (!app.job.executionDate || !app.job.durationHours) continue;
+          const appStart = new Date(app.job.executionDate).getTime();
+          const appEnd = appStart + app.job.durationHours * 60 * 60 * 1000;
+
+          if (hasTimeConflict(targetStart, targetEnd, appStart, appEnd)) {
+            hasConflict = true;
+            break;
+          }
+        }
+
+        if (hasConflict) {
+          await this.prisma.application.update({
+            where: { id: appId },
+            data: { status: 'REJECTED' },
+          });
+          await this.invalidateCaches(jobId);
+          this.logger.log(
+            `[JobClosureWorker] Application ${appId} was rejected due to an overlapping APPROVED job.`,
+          );
+          ackMessage(context);
           return;
         }
+      }
 
-        // Check if candidate already has an overlapping APPROVED application
-        if (job.executionDate && job.durationHours) {
-          const targetStart = job.executionDate.getTime();
-          const targetEnd = targetStart + job.durationHours * 60 * 60 * 1000;
+      const approvedCount = await this.prisma.application.count({
+        where: { jobId, status: 'APPROVED' },
+      });
 
-          const overlappingApps = await this.prisma.application.findMany({
-            where: {
-              userId: targetApp.userId,
-              status: 'APPROVED',
-              id: { not: appId },
-              job: {
-                executionDate: { not: null },
-                durationHours: { not: null },
-              },
-            },
-            include: { job: true },
-          });
+      const isFullyStaffed = approvedCount + 1 >= job.positionsAvailable;
 
-          let hasConflict = false;
-          for (const app of overlappingApps) {
-            if (!app.job.executionDate || !app.job.durationHours) continue;
-            const appStart = app.job.executionDate.getTime();
-            const appEnd = appStart + app.job.durationHours * 60 * 60 * 1000;
-
-            if (hasTimeConflict(targetStart, targetEnd, appStart, appEnd)) {
-              hasConflict = true;
-              break;
-            }
-          }
-
-          if (hasConflict) {
-            await this.prisma.application.update({
-              where: { id: appId },
-              data: { status: 'REJECTED' },
-            });
-            console.log(
-              `[JobClosureWorker] Application ${appId} was rejected due to an overlapping APPROVED job.`,
-            );
-            return;
-          }
-        }
-
-        const approvedCount = await this.prisma.application.count({
-          where: { jobId, status: 'APPROVED' },
+      if (isFullyStaffed) {
+        const appsToReject = await this.prisma.application.findMany({
+          where: {
+            jobId,
+            id: { not: appId },
+            status: { in: ['APPLIED', 'SCREENING'] },
+          },
+          include: { user: { include: { account: true } } },
         });
 
-        const isFullyStaffed = approvedCount + 1 >= job.positionsAvailable;
+        const nextStatus = job.enableStandby ? 'STANDBY' : 'REJECTED';
+        const company = await this.prisma.company.findUnique({
+          where: { id: data.companyId },
+          include: { account: true },
+        });
 
-        if (isFullyStaffed) {
-          // Update Job Status
-          await this.jobsRepository.update(jobId, {
-            status: JobStatus.CLOSED_HIRED,
+        const runTransaction =
+          typeof (this.prisma as any).$transaction === 'function'
+            ? (fn: any) => this.prisma.$transaction(fn)
+            : (fn: any) => fn(this.prisma);
+
+        await runTransaction(async (tx: any) => {
+          await tx.job.update({
+            where: { id: jobId },
+            data: { status: JobStatus.CLOSED_HIRED },
           });
 
-          // Update Applications (APPROVE the selected one)
-          await this.prisma.application.update({
+          await tx.application.update({
             where: { id: appId },
             data: { status: 'APPROVED' },
           });
 
-          // Fetch applications that will be rejected/standby to emit events
-          const appsToReject = await this.prisma.application.findMany({
-            where: {
-              jobId,
-              id: { not: appId },
-              status: { in: ['APPLIED', 'SCREENING'] },
-            },
-            include: { user: { include: { account: true } } },
-          });
-
-          const nextStatus = job.enableStandby ? 'STANDBY' : 'REJECTED';
-
-          await this.prisma.application.updateMany({
+          await tx.application.updateMany({
             where: {
               jobId,
               id: { not: appId },
@@ -127,116 +194,121 @@ export class JobClosureWorker {
             data: { status: nextStatus },
           });
 
-          if (!job.enableStandby) {
-            const jobWithCompany = await this.prisma.job.findUnique({
-              where: { id: jobId },
-              include: { company: true },
+          if (company) {
+            await tx.jobStatusHistory.create({
+              data: {
+                jobId,
+                status: JobStatus.CLOSED_HIRED,
+                changedById: company.account_id,
+                reason: 'Fechado automaticamente por aprovação de candidato',
+              },
             });
-
-            if (jobWithCompany) {
-              for (const app of appsToReject) {
-                this.client.emit('application_rejected', {
-                  email: app.user.account.email,
-                  jobTitle: jobWithCompany.title,
-                  companyName: jobWithCompany.company.name,
-                });
-              }
-            }
           }
+        });
 
-          // Record history
-          const account = await this.prisma.company.findUnique({
-            where: { id: data.companyId },
+        if (!job.enableStandby) {
+          for (const app of appsToReject) {
+            this.client.emit('application_rejected', {
+              email: app.user?.account?.email,
+              jobTitle: job.title,
+              companyName: company?.name || job.company?.name || '',
+              reason: 'FILLED',
+            });
+          }
+        }
+
+        this.client.emit('job_closed', {
+          jobId,
+          jobTitle: job.title,
+          companyEmail: company?.account?.email || job.company?.account?.email,
+          hiredAppId: appId,
+          hiredCandidateEmail: targetApp.user?.account?.email,
+          reason: 'HIRED',
+        });
+
+        await this.invalidateCaches(jobId);
+        this.logger.log(`[JobClosureWorker] Job ${jobId} successfully closed.`);
+      } else {
+        await this.prisma.application.update({
+          where: { id: appId },
+          data: { status: 'APPROVED' },
+        });
+        await this.invalidateCaches(jobId);
+        this.logger.log(
+          `[JobClosureWorker] Application ${appId} approved. Job ${jobId} remains PUBLISHED.`,
+        );
+      }
+
+      // Automatic rejection of overlapping pending/standby gigs
+      if (job.executionDate && job.durationHours) {
+        const targetStart = new Date(job.executionDate).getTime();
+        const targetEnd = targetStart + job.durationHours * 60 * 60 * 1000;
+
+        const otherPendingApps = await this.prisma.application.findMany({
+          where: {
+            userId: targetApp.userId,
+            id: { not: appId },
+            status: { in: ['APPLIED', 'SCREENING', 'STANDBY'] },
+            job: {
+              executionDate: { not: null },
+              durationHours: { not: null },
+            },
+          },
+          include: {
+            job: { include: { company: true } },
+            user: { include: { account: true } },
+          },
+        });
+
+        const appsToCancel: any[] = [];
+        for (const app of otherPendingApps) {
+          if (!app.job.executionDate || !app.job.durationHours) continue;
+          const appStart = new Date(app.job.executionDate).getTime();
+          const appEnd = appStart + app.job.durationHours * 60 * 60 * 1000;
+
+          if (hasTimeConflict(targetStart, targetEnd, appStart, appEnd)) {
+            appsToCancel.push(app);
+          }
+        }
+
+        if (appsToCancel.length > 0) {
+          await this.prisma.application.updateMany({
+            where: { id: { in: appsToCancel.map((a) => a.id) } },
+            data: { status: 'REJECTED' },
           });
-          if (account) {
-            await this.statusHistoryRepository.create({
-              jobId,
-              status: JobStatus.CLOSED_HIRED,
-              changedById: account.account_id,
-              reason: 'Fechado automaticamente por aprovação de candidato',
+
+          const affectedJobIds = new Set<string>();
+          for (const app of appsToCancel) {
+            affectedJobIds.add(app.jobId);
+            this.client.emit('application_rejected', {
+              email: app.user?.account?.email,
+              jobTitle: app.job.title,
+              companyName: app.job.company?.name || 'Empresa',
+              reason: 'CONFLICT',
             });
-          }
-
-          // Emit final event
-          this.client.emit('job_closed', { jobId, hiredAppId: appId });
-
-          // Invalidate detail cache
-          try {
-            await this.redis.del(`job:detail:${jobId}`);
-          } catch (e) {
-            console.error(
-              `[Redis Error] Failed to invalidate cache for job:detail:${jobId}`,
-              e,
+            this.logger.log(
+              `[JobClosureWorker] Overlapping application ${app.id} for job ${app.jobId} was rejected automatically.`,
             );
           }
 
-          console.log(`[JobClosureWorker] Job ${jobId} successfully closed.`);
-        } else {
-          // Just approve this one, job remains PUBLISHED
-          await this.prisma.application.update({
-            where: { id: appId },
-            data: { status: 'APPROVED' },
-          });
-          console.log(
-            `[JobClosureWorker] Application ${appId} approved. Job ${jobId} remains PUBLISHED.`,
-          );
-        }
-
-        // --- Task 3: Automatic rejection of overlapping pending gigs ---
-        if (job.executionDate && job.durationHours) {
-          if (targetApp) {
-            const targetStart = job.executionDate.getTime();
-            const targetEnd = targetStart + job.durationHours * 60 * 60 * 1000;
-
-            const otherPendingApps = await this.prisma.application.findMany({
-              where: {
-                userId: targetApp.userId,
-                id: { not: appId },
-                status: { in: ['APPLIED', 'SCREENING'] },
-                job: {
-                  executionDate: { not: null },
-                  durationHours: { not: null },
-                },
-              },
-              include: { job: true, user: { include: { account: true } } },
-            });
-
-            const appsToCancel: any[] = [];
-            for (const app of otherPendingApps) {
-              if (!app.job.executionDate || !app.job.durationHours) continue;
-              const appStart = app.job.executionDate.getTime();
-              const appEnd = appStart + app.job.durationHours * 60 * 60 * 1000;
-
-              if (hasTimeConflict(targetStart, targetEnd, appStart, appEnd)) {
-                appsToCancel.push(app);
-              }
-            }
-
-            if (appsToCancel.length > 0) {
-              await this.prisma.application.updateMany({
-                where: { id: { in: appsToCancel.map((a) => a.id) } },
-                data: { status: 'REJECTED' },
-              });
-
-              for (const app of appsToCancel) {
-                this.client.emit('application_rejected', {
-                  email: app.user.account.email,
-                  jobTitle: app.job.title,
-                  companyName: 'Bico conflitante (Cancelado)',
-                });
-                console.log(
-                  `[JobClosureWorker] Overlapping application ${app.id} for job ${app.jobId} was rejected automatically.`,
-                );
-              }
-            }
+          for (const affectedJobId of affectedJobIds) {
+            await this.invalidateCaches(affectedJobId);
           }
         }
-        // -------------------------------------------------------------
       }
+      ackMessage(context);
     } catch (e) {
-      console.error(`[JobClosureWorker] Error closing job ${jobId}:`, e);
+      this.logger.error(
+        `[JobClosureWorker] Error closing job ${jobId}`,
+        (e as Error)?.stack,
+      );
+      nackMessage(context, false);
+      throw e;
     } finally {
-      await this.lockService.releaseLock(lockKey);
+      if (userLockKey && userLockToken) {
+        await this.lockService.releaseLock(userLockKey, userLockToken);
+      }
+      await this.lockService.releaseLock(jobLockKey, jobLockToken);
     }
   }
 }

@@ -1,4 +1,4 @@
-import { Module, Global } from '@nestjs/common';
+import { Module, Global, Inject, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import { LockService } from './lock.service';
@@ -19,4 +19,12 @@ import { LockService } from './lock.service';
   ],
   exports: ['REDIS_CLIENT', LockService],
 })
-export class RedisModule {}
+export class RedisModule implements OnModuleDestroy {
+  constructor(@Inject('REDIS_CLIENT') private readonly redis: Redis) {}
+
+  async onModuleDestroy() {
+    if (typeof this.redis.quit === 'function') {
+      await this.redis.quit().catch(() => {});
+    }
+  }
+}

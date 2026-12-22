@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { getApiErrorMessage } from '@/lib/error';
 import { toast } from 'sonner';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -11,6 +13,7 @@ export default function MyApplications() {
   const { user } = useAuth();
 
   const queryClient = useQueryClient();
+  const [confirmCancelApp, setConfirmCancelApp] = useState<any | null>(null);
 
   const { data: applications, isLoading } = useQuery({
     queryKey: ['my-applications'],
@@ -27,26 +30,22 @@ export default function MyApplications() {
     },
     onSuccess: () => {
       toast.success('Candidatura cancelada com sucesso.');
+      setConfirmCancelApp(null);
       queryClient.invalidateQueries({ queryKey: ['my-applications'] });
     },
-    onError: (err: any) => {
-      const msg = err?.response?.data?.message || 'Erro ao cancelar.';
-      toast.error(msg);
+    onError: (err: unknown) => {
+      toast.error(getApiErrorMessage(err, 'Erro ao cancelar.'));
     }
   });
 
-  const handleCancel = (app: any) => {
-    let warning = "Tem certeza que deseja cancelar esta candidatura?";
-    if (app.status === 'APPROVED' && app.job.executionDate) {
+  const getCancelWarning = (app: any) => {
+    if (app.status === 'APPROVED' && app.job?.executionDate) {
       const hoursDiff = (new Date(app.job.executionDate).getTime() - Date.now()) / (1000 * 60 * 60);
       if (hoursDiff < 24) {
-        warning = "Atenção: Como falta menos de 24h para o início deste bico, este cancelamento afetará negativamente sua reputação na plataforma.\n\nDeseja cancelar mesmo assim?";
+        return 'Atenção: Como falta menos de 24h para o início deste bico, este cancelamento afetará negativamente sua reputação na plataforma.';
       }
     }
-
-    if (window.confirm(warning)) {
-      cancelMutation.mutate(app.id);
-    }
+    return 'Tem certeza que deseja cancelar esta candidatura?';
   };
 
   const getStatusColor = (status: string) => {
@@ -131,7 +130,7 @@ export default function MyApplications() {
                       <Button 
                         variant="destructive" 
                         className="w-full md:w-auto bg-rose-600/20 text-rose-400 border border-rose-500/30 hover:bg-rose-600 hover:text-white"
-                        onClick={() => handleCancel(app)}
+                        onClick={() => setConfirmCancelApp(app)}
                         disabled={cancelMutation.isPending}
                       >
                         Cancelar
@@ -144,6 +143,27 @@ export default function MyApplications() {
           ))
         )}
       </div>
+
+      {confirmCancelApp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true">
+          <div className="bg-slate-900 border border-slate-700 rounded-xl p-6 w-full max-w-md space-y-4">
+            <h2 className="text-xl font-bold text-white">Cancelar Candidatura</h2>
+            <p className="text-slate-300 text-sm">{getCancelWarning(confirmCancelApp)}</p>
+            <div className="flex justify-end gap-3">
+              <Button variant="ghost" onClick={() => setConfirmCancelApp(null)} disabled={cancelMutation.isPending}>
+                Voltar
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={cancelMutation.isPending}
+                onClick={() => cancelMutation.mutate(confirmCancelApp.id)}
+              >
+                {cancelMutation.isPending ? 'Cancelando...' : 'Confirmar Cancelamento'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
