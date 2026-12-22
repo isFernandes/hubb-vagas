@@ -44,7 +44,7 @@ import { PaymentsModule } from './payments/payments.module';
           appKey,
           appSecret,
           serviceId:
-            config.get<string>('OBSERVE_SERVICE_ID') || 'hubb-vagas-api',
+            config.get<string>('OBSERVE_SERVICE_ID') || 'hubb-vagas',
           serviceVersion:
             config.get<string>('OBSERVE_SERVICE_VERSION') || undefined,
           shutdownFlushTimeout: isTest ? 0 : 2000,

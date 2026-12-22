@@ -3,9 +3,24 @@ import path from 'path';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { observeSourceMaps } from '@nestjs/observe-browser/vite';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    ...(process.env.OBSERVE_UPLOAD_TOKEN
+      ? [
+          observeSourceMaps({
+            release: process.env.VITE_APP_RELEASE || 'local',
+            failOnError: false,
+          }),
+        ]
+      : []),
+  ],
+  build: {
+    sourcemap: 'hidden',
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
