@@ -11,6 +11,7 @@ import { ClientProxy } from '@nestjs/microservices';
 import { Redis } from 'ioredis';
 import { lastValueFrom, isObservable } from 'rxjs';
 import { SessionStoreService } from '../infra/redis/session-store.service';
+import { parsePagination } from '../utils/pagination.util';
 
 @Injectable()
 export class UsersService {
@@ -33,8 +34,12 @@ export class UsersService {
     return this.usersRepository.create(data);
   }
 
-  async findAll() {
-    return this.usersRepository.findAll();
+  async findAll(page?: unknown, limit?: unknown) {
+    const { skip, take } = parsePagination(page, limit, {
+      defaultLimit: 100,
+      maxLimit: 100,
+    });
+    return this.usersRepository.findAll({ skip, take });
   }
 
   async findOne(id: string) {

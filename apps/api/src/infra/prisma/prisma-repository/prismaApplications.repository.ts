@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Application } from '../generated/client';
 import { ApplicationsRepository } from 'src/repositories/applications.repository';
 import { PrismaService } from '../prisma.service';
 
@@ -6,7 +7,7 @@ import { PrismaService } from '../prisma.service';
 export class PrismaApplicationsRepository implements ApplicationsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(data: { userId: string; jobId: string }): Promise<any> {
+  async create(data: { userId: string; jobId: string }): Promise<Application> {
     return this.prisma.application.create({
       data: {
         userId: data.userId,
@@ -15,7 +16,10 @@ export class PrismaApplicationsRepository implements ApplicationsRepository {
     });
   }
 
-  async findByUserAndJob(userId: string, jobId: string): Promise<any> {
+  async findByUserAndJob(
+    userId: string,
+    jobId: string,
+  ): Promise<Application | null> {
     return this.prisma.application.findFirst({
       where: {
         userId,

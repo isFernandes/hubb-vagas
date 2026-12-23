@@ -5,6 +5,7 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
   UseGuards,
   Request,
   ForbiddenException,
@@ -26,8 +27,8 @@ export class CompaniesController {
   @Get()
   @Roles(Role.Admin)
   @UseGuards(JwtAuthGuard, RolesGuard)
-  findAll() {
-    return this.companiesService.findAll();
+  findAll(@Query('page') page?: string, @Query('limit') limit?: string) {
+    return this.companiesService.findAll(page, limit);
   }
 
   @Get('me')

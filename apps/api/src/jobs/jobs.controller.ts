@@ -11,15 +11,14 @@ import {
   Query,
 } from '@nestjs/common';
 import { JobsService } from './jobs.service';
-import { type CreateJobDto, createJobSchema } from './dto/create-job.dto';
-import { type UpdateJobDto, updateJobSchema } from './dto/update-job.dto';
+import { CreateJobDto } from './dto/create-job.dto';
+import { UpdateJobDto } from './dto/update-job.dto';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../guards/optional-jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
 import { Roles } from '../decorators/roles.decorator';
 import { Role } from '../decorators/role.enum';
 import { Objective } from '@nestjs/observe';
-import { ZodValidationPipe } from '../infra/pipes/zod-validation.pipe';
 import { JobStatus } from '../infra/prisma/generated/client';
 
 @Controller('jobs')
@@ -29,10 +28,7 @@ export class JobsController {
   @Post()
   @Roles(Role.Company)
   @UseGuards(JwtAuthGuard, RolesGuard)
-  create(
-    @Body(new ZodValidationPipe(createJobSchema)) createJobDto: CreateJobDto,
-    @Request() req,
-  ) {
+  create(@Body() createJobDto: CreateJobDto, @Request() req) {
     return this.jobsService.create(
       createJobDto,
       req.user.profileId,
@@ -52,6 +48,8 @@ export class JobsController {
     @Query('longitude') longitude?: number,
     @Query('radius') radius?: number,
     @Request() req?,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
   ) {
     let status: JobStatus | undefined = JobStatus.PUBLISHED; // default for Candidates / User
 
@@ -71,6 +69,8 @@ export class JobsController {
       latitude,
       longitude,
       radius,
+      page,
+      limit,
     });
   }
 
@@ -86,7 +86,7 @@ export class JobsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   update(
     @Param('id') id: string,
-    @Body(new ZodValidationPipe(updateJobSchema)) updateJobDto: UpdateJobDto,
+    @Body() updateJobDto: UpdateJobDto,
     @Request() req,
   ) {
     return this.jobsService.update(

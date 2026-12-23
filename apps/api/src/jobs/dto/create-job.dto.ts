@@ -1,3 +1,4 @@
+import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
 export const createJobSchema = z.object({
@@ -17,4 +18,4 @@ export const createJobSchema = z.object({
   status: z.enum(['DRAFT', 'PUBLISHED']).optional().default('PUBLISHED'),
 });
 
-export type CreateJobDto = z.infer<typeof createJobSchema>;
+export class CreateJobDto extends createZodDto(createJobSchema) {}

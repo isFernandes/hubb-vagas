@@ -7,18 +7,15 @@ import {
   Get,
   Param,
   Patch,
+  Query,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
 import { Roles } from '../decorators/roles.decorator';
 import { Role } from '../decorators/role.enum';
 import { Objective } from '@nestjs/observe';
-import { ZodValidationPipe } from '../infra/pipes/zod-validation.pipe';
 import { ApplicationsService } from './applications.service';
-import {
-  type CreateApplicationDto,
-  createApplicationSchema,
-} from './dto/create-application.dto';
+import { CreateApplicationDto } from './dto/create-application.dto';
 
 @Controller('applications')
 export class ApplicationsController {
@@ -28,19 +25,23 @@ export class ApplicationsController {
   @Objective({ availability: 99.5, latency: { underMs: 800, target: 99 } })
   @Roles(Role.User)
   @UseGuards(JwtAuthGuard, RolesGuard)
-  create(
-    @Body(new ZodValidationPipe(createApplicationSchema))
-    dto: CreateApplicationDto,
-    @Request() req,
-  ) {
+  create(@Body() dto: CreateApplicationDto, @Request() req) {
     return this.applicationsService.apply(dto.jobId, req.user.profileId);
   }
 
   @Get('me')
   @Roles(Role.User)
   @UseGuards(JwtAuthGuard, RolesGuard)
-  getMyApplications(@Request() req) {
-    return this.applicationsService.getUserApplications(req.user.profileId);
+  getMyApplications(
+    @Request() req,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.applicationsService.getUserApplications(
+      req.user.profileId,
+      page,
+      limit,
+    );
   }
 
   @Get('conflicts/:jobId')

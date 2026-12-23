@@ -17,15 +17,11 @@ import { AccountsService } from './accounts.service';
 import { CnpjValidationService } from './cnpj-validation.service';
 import { CreateAccountDto } from './dto/create-account.dto';
 import { UpdateAccountDto } from './dto/update-account.dto';
-import {
-  type UpdatePasswordDto,
-  updatePasswordSchema,
-} from './dto/update-password.dto';
+import { UpdatePasswordDto } from './dto/update-password.dto';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
 import { Roles } from '../decorators/roles.decorator';
 import { Role } from '../decorators/role.enum';
-import { ZodValidationPipe } from '../infra/pipes/zod-validation.pipe';
 
 @Controller('accounts')
 export class AccountsController {
@@ -67,11 +63,7 @@ export class AccountsController {
 
   @Patch('me/password')
   @UseGuards(JwtAuthGuard)
-  updatePassword(
-    @Request() req,
-    @Body(new ZodValidationPipe(updatePasswordSchema))
-    updateDto: UpdatePasswordDto,
-  ) {
+  updatePassword(@Request() req, @Body() updateDto: UpdatePasswordDto) {
     return this.accountsService.updatePassword(req.user.id, updateDto);
   }
 

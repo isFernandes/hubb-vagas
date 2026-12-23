@@ -49,6 +49,9 @@ export class AdminService {
         return { start, end };
       });
 
+      const rangeStart = last7Days[0].start;
+      const rangeEnd = last7Days[last7Days.length - 1].end;
+
       const [
         totalUsers,
         totalCompanies,
@@ -56,7 +59,9 @@ export class AdminService {
         totalApplications,
         transactionsSum,
         recentTransactions,
-        ...timeSeriesData
+        baseUsersCount,
+        recentUserAccounts,
+        recentJobs,
       ] = await Promise.all([
         this.prisma.user.count(),
         this.prisma.company.count(),
@@ -78,33 +83,46 @@ export class AdminService {
             job: true,
           },
         }),
-        // Users over time (cumulative)
-        ...last7Days.map((day) =>
-          this.prisma.account.count({
-            where: {
-              role: 'USER',
-              created_at: { lte: day.end },
-            },
-          }),
-        ),
-        // Jobs over time (new per day)
-        ...last7Days.map((day) =>
-          this.prisma.job.count({
-            where: {
-              createdAt: { gte: day.start, lte: day.end },
-            },
-          }),
-        ),
+        this.prisma.account.count({
+          where: {
+            role: 'USER',
+            created_at: { lt: rangeStart },
+          },
+        }),
+        this.prisma.account.findMany({
+          where: {
+            role: 'USER',
+            created_at: { gte: rangeStart, lte: rangeEnd },
+          },
+          select: { created_at: true },
+        }),
+        this.prisma.job.findMany({
+          where: {
+            createdAt: { gte: rangeStart, lte: rangeEnd },
+          },
+          select: { createdAt: true },
+        }),
       ]);
 
-      const usersOverTime = last7Days.map((day, i) => ({
-        name: `${String(day.start.getDate()).padStart(2, '0')}/${String(day.start.getMonth() + 1).padStart(2, '0')}`,
-        count: timeSeriesData[i],
-      }));
+      let cumulativeUsers = baseUsersCount;
+      const usersOverTime = last7Days.map((day) => {
+        const addedToday = recentUserAccounts.filter((acc) => {
+          const ts = new Date(acc.created_at).getTime();
+          return ts >= day.start.getTime() && ts <= day.end.getTime();
+        }).length;
+        cumulativeUsers += addedToday;
+        return {
+          name: `${String(day.start.getDate()).padStart(2, '0')}/${String(day.start.getMonth() + 1).padStart(2, '0')}`,
+          count: cumulativeUsers,
+        };
+      });
 
-      const jobsOverTime = last7Days.map((day, i) => ({
+      const jobsOverTime = last7Days.map((day) => ({
         name: `${String(day.start.getDate()).padStart(2, '0')}/${String(day.start.getMonth() + 1).padStart(2, '0')}`,
-        count: timeSeriesData[7 + i],
+        count: recentJobs.filter((j) => {
+          const ts = new Date(j.createdAt).getTime();
+          return ts >= day.start.getTime() && ts <= day.end.getTime();
+        }).length,
       }));
 
       const metrics = {

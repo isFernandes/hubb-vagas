@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../infra/prisma/prisma.service';
+import { parsePagination } from '../utils/pagination.util';
 
 @Injectable()
 export class ReviewsService {
@@ -161,12 +162,18 @@ export class ReviewsService {
     });
   }
 
-  async getUserReviews(userId: string) {
+  async getUserReviews(userId: string, page?: unknown, limit?: unknown) {
+    const { skip, take } = parsePagination(page, limit, {
+      defaultLimit: 100,
+      maxLimit: 100,
+    });
     return this.prisma.review.findMany({
       where: {
         direction: 'COMPANY_TO_USER',
         application: { userId },
       },
+      skip,
+      take,
       include: {
         application: {
           select: {
@@ -194,12 +201,18 @@ export class ReviewsService {
     });
   }
 
-  async getCompanyReviews(companyId: string) {
+  async getCompanyReviews(companyId: string, page?: unknown, limit?: unknown) {
+    const { skip, take } = parsePagination(page, limit, {
+      defaultLimit: 100,
+      maxLimit: 100,
+    });
     return this.prisma.review.findMany({
       where: {
         direction: 'USER_TO_COMPANY',
         application: { job: { companyId } },
       },
+      skip,
+      take,
       include: {
         application: {
           select: {

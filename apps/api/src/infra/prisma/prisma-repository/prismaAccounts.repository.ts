@@ -1,16 +1,21 @@
 import { Injectable } from '@nestjs/common';
-import { AccountsRepository } from 'src/repositories/accounts.repository';
+import type { Account, Prisma } from '../generated/client';
+import {
+  AccountsRepository,
+  type CreateCompanyAccountInput,
+  type CreateUserAccountInput,
+} from 'src/repositories/accounts.repository';
 import { PrismaService } from '../prisma.service';
 
 @Injectable()
 export class PrismaAccountsRepository implements AccountsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(data: any): Promise<any> {
+  async create(data: Prisma.AccountUncheckedCreateInput): Promise<Account> {
     return this.prisma.account.create({ data });
   }
 
-  async createUserAccount(data: any): Promise<any> {
+  async createUserAccount(data: CreateUserAccountInput): Promise<Account> {
     return this.prisma.account.create({
       data: {
         email: data.email,
@@ -27,7 +32,9 @@ export class PrismaAccountsRepository implements AccountsRepository {
     });
   }
 
-  async createCompanyAccount(data: any): Promise<any> {
+  async createCompanyAccount(
+    data: CreateCompanyAccountInput,
+  ): Promise<Account> {
     return this.prisma.account.create({
       data: {
         email: data.email,
@@ -47,22 +54,25 @@ export class PrismaAccountsRepository implements AccountsRepository {
   async findAll(pagination?: {
     skip?: number;
     take?: number;
-  }): Promise<any[]> {
+  }): Promise<Account[]> {
     return this.prisma.account.findMany({
       ...(pagination?.skip !== undefined ? { skip: pagination.skip } : {}),
       ...(pagination?.take !== undefined ? { take: pagination.take } : {}),
     });
   }
 
-  async findById(id: string): Promise<any> {
+  async findById(id: string): Promise<Account | null> {
     return this.prisma.account.findUnique({ where: { id } });
   }
 
-  async findByEmail(email: string): Promise<any> {
+  async findByEmail(email: string): Promise<Account | null> {
     return this.prisma.account.findUnique({ where: { email } });
   }
 
-  async update(id: string, data: any): Promise<any> {
+  async update(
+    id: string,
+    data: Prisma.AccountUncheckedUpdateInput,
+  ): Promise<Account> {
     return this.prisma.account.update({ where: { id }, data });
   }
 

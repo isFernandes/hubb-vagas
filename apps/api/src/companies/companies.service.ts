@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { CompaniesRepository } from '../repositories/companies.repository';
+import { parsePagination } from '../utils/pagination.util';
 
 @Injectable()
 export class CompaniesService {
@@ -9,8 +10,12 @@ export class CompaniesService {
     return this.companiesRepository.create(data);
   }
 
-  async findAll() {
-    return this.companiesRepository.findAll();
+  async findAll(page?: unknown, limit?: unknown) {
+    const { skip, take } = parsePagination(page, limit, {
+      defaultLimit: 100,
+      maxLimit: 100,
+    });
+    return this.companiesRepository.findAll({ skip, take });
   }
 
   async findOne(id: string) {

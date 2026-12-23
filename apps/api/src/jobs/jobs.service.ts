@@ -14,6 +14,7 @@ import { ClientProxy } from '@nestjs/microservices';
 import { Redis } from 'ioredis';
 import { PrismaService } from '../infra/prisma/prisma.service';
 import { PaymentsService } from '../payments/payments.service';
+import { parsePagination } from '../utils/pagination.util';
 
 @Injectable()
 export class JobsService {
@@ -89,14 +90,23 @@ export class JobsService {
     latitude?: number;
     longitude?: number;
     radius?: number;
+    page?: unknown;
+    limit?: unknown;
   }) {
+    const { page, limit, skip, take } = parsePagination(
+      filters?.page,
+      filters?.limit,
+      { defaultLimit: 100, maxLimit: 100 },
+    );
+    const repoFilters = { ...filters, skip, take };
+
     const hasGeoFilter =
       filters?.latitude !== undefined &&
       filters?.longitude !== undefined &&
       filters?.radius !== undefined;
 
     if (hasGeoFilter) {
-      return this.jobsRepository.findAll(filters);
+      return this.jobsRepository.findAll(repoFilters);
     }
 
     let version = '1';
@@ -106,14 +116,13 @@ export class JobsService {
       version = '1';
     }
 
-    const sortedFilters = filters
-      ? Object.keys(filters)
-          .sort()
-          .reduce((acc: any, key) => {
-            acc[key] = (filters as any)[key];
-            return acc;
-          }, {})
-      : {};
+    const cacheFilters: Record<string, unknown> = { ...filters, page, limit };
+    const sortedFilters = Object.keys(cacheFilters)
+      .sort()
+      .reduce((acc: Record<string, unknown>, key) => {
+        acc[key] = cacheFilters[key];
+        return acc;
+      }, {});
 
     const filterString = JSON.stringify(sortedFilters);
     const filtersHash = Buffer.from(filterString).toString('base64');
@@ -131,7 +140,7 @@ export class JobsService {
       );
     }
 
-    const data = await this.jobsRepository.findAll(filters);
+    const data = await this.jobsRepository.findAll(repoFilters);
 
     try {
       await this.redis.setex(cacheKey, 30, JSON.stringify(data)); // Temporarily 30 seconds

@@ -52,7 +52,7 @@ export class AccountsService {
         email,
         password: hashedPassword,
         name,
-        cnpj,
+        cnpj: cnpj ?? '',
         contact: contact ?? '',
       });
     } else {

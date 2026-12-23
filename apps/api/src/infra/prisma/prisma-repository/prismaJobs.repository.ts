@@ -19,6 +19,8 @@ export class PrismaJobsRepository implements JobsRepository {
     latitude?: number;
     longitude?: number;
     radius?: number;
+    skip?: number;
+    take?: number;
   }): Promise<any[]> {
     const where: any = {};
 
@@ -68,7 +70,11 @@ export class PrismaJobsRepository implements JobsRepository {
       }
     }
 
-    return this.prisma.job.findMany({ where });
+    return this.prisma.job.findMany({
+      where,
+      ...(filters?.skip !== undefined ? { skip: filters.skip } : {}),
+      ...(filters?.take !== undefined ? { take: filters.take } : {}),
+    });
   }
 
   async findById(id: string): Promise<any> {

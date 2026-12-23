@@ -14,6 +14,7 @@ import { ClientProxy } from '@nestjs/microservices';
 
 import { PrismaService } from '../infra/prisma/prisma.service';
 import { hasTimeConflict } from '../utils/time-conflict.util';
+import { parsePagination } from '../utils/pagination.util';
 import { Redis } from 'ioredis';
 import { StandbyPromotionService } from './standby-promotion.service';
 import { ForbiddenException } from '@nestjs/common';
@@ -170,9 +171,15 @@ export class ApplicationsService {
     return { hasConflict: false };
   }
 
-  async getUserApplications(userId: string) {
+  async getUserApplications(userId: string, page?: unknown, limit?: unknown) {
+    const { skip, take } = parsePagination(page, limit, {
+      defaultLimit: 100,
+      maxLimit: 100,
+    });
     return this.prisma.application.findMany({
       where: { userId },
+      skip,
+      take,
       include: {
         job: {
           include: {
