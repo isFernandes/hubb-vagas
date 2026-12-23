@@ -3,12 +3,14 @@ import {
   Inject,
   InternalServerErrorException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { UsersRepository } from '../repositories/users.repository';
 import { AccountsRepository } from '../repositories/accounts.repository';
 import { ClientProxy } from '@nestjs/microservices';
 import { Redis } from 'ioredis';
 import { lastValueFrom, isObservable } from 'rxjs';
+import { SessionStoreService } from '../infra/redis/session-store.service';
 
 @Injectable()
 export class UsersService {
@@ -19,35 +21,12 @@ export class UsersService {
     private readonly accountsRepository: AccountsRepository,
     @Inject('RMQ_CLIENT') private readonly client: ClientProxy,
     @Inject('REDIS_CLIENT') private readonly redis: Redis,
+    @Optional() private readonly sessionStore?: SessionStoreService,
   ) {}
 
   private async revokeUserSessions(accountId: string) {
-    const pattern = `user:sessions:${accountId}:*`;
-    let keys: string[] = [];
-
-    if (typeof this.redis.scan === 'function') {
-      let cursor = '0';
-      do {
-        const [nextCursor, matchedKeys] = await this.redis.scan(
-          cursor,
-          'MATCH',
-          pattern,
-          'COUNT',
-          100,
-        );
-        cursor = nextCursor;
-        if (matchedKeys?.length) {
-          keys.push(...matchedKeys);
-        }
-      } while (cursor !== '0');
-      keys = Array.from(new Set(keys));
-    } else if (typeof this.redis.keys === 'function') {
-      keys = await this.redis.keys(pattern);
-    }
-
-    if (keys.length > 0) {
-      await this.redis.del(...keys);
-    }
+    const store = this.sessionStore ?? new SessionStoreService(this.redis);
+    await store.revokeAllByAccountId(accountId);
   }
 
   async create(data: any) {

@@ -39,8 +39,14 @@ export class CompaniesController {
 
   @Get(':id')
   @UseGuards(JwtAuthGuard)
-  findOne(@Param('id') id: string) {
-    return this.companiesService.findOne(id);
+  async findOne(@Param('id') id: string, @Request() req: any) {
+    const company = await this.companiesService.findOne(id);
+    if (!company) return company;
+    if (req.user.role !== Role.Admin && req.user.profileId !== id) {
+      const { cnpj: _cnpj, account_id: _accountId, ...publicCompany } = company;
+      return publicCompany;
+    }
+    return company;
   }
 
   @Patch('me')

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AccountsService } from './accounts.service';
 import { AccountsController } from './accounts.controller';
+import { CnpjValidationService } from './cnpj-validation.service';
 import { AccountsRepository } from '../repositories/accounts.repository';
 import { PrismaAccountsRepository } from '../infra/prisma/prisma-repository/prismaAccounts.repository';
 import { AuthModule } from 'src/auth/auth.module';
@@ -18,6 +19,7 @@ import { ProfileStrategyRegistry } from './strategies/profile-strategy.registry'
   controllers: [AccountsController, AccountsConsumer],
   providers: [
     AccountsService,
+    CnpjValidationService,
     { provide: AccountsRepository, useClass: PrismaAccountsRepository },
     UserProfileStrategy,
     CompanyProfileStrategy,

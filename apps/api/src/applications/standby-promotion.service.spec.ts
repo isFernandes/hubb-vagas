@@ -7,6 +7,7 @@ describe('StandbyPromotionService', () => {
   let prisma: any;
   let rmqClient: any;
   let redis: any;
+  let lockService: any;
 
   beforeEach(() => {
     prisma = {
@@ -15,7 +16,10 @@ describe('StandbyPromotionService', () => {
           id: 'job-1',
           title: 'Vaga Teste',
           expiresAt: new Date(Date.now() + 86400000),
-          company: { account_id: 'acc-comp', account: { email: 'company@example.com' } },
+          company: {
+            account_id: 'acc-comp',
+            account: { email: 'company@example.com' },
+          },
         }),
         update: vi.fn(),
       },
@@ -35,12 +39,20 @@ describe('StandbyPromotionService', () => {
       del: vi.fn(),
       incr: vi.fn(),
     };
-    service = new StandbyPromotionService(prisma, rmqClient, redis);
+    lockService = {
+      acquireLock: vi.fn().mockResolvedValue('lock-token'),
+      releaseLock: vi.fn().mockResolvedValue(undefined),
+    };
+    service = new StandbyPromotionService(prisma, rmqClient, redis, lockService);
+  });
+
+  it('should skip promotion if job lock cannot be acquired', async () => {
+    lockService.acquireLock.mockResolvedValue(null);
+    await service.promoteNextStandby('job-1');
+    expect(prisma.job.update).not.toHaveBeenCalled();
   });
 
   it('should reopen job to PUBLISHED even if no standby candidate exists', async () => {
-    prisma.application.findFirst.mockResolvedValue(null);
-
     await service.promoteNextStandby('job-1');
 
     expect(prisma.job.update).toHaveBeenCalledWith({
@@ -51,6 +63,10 @@ describe('StandbyPromotionService', () => {
     expect(rmqClient.emit).not.toHaveBeenCalled();
     expect(redis.del).toHaveBeenCalledWith('job:detail:job-1');
     expect(redis.incr).toHaveBeenCalledWith('job:list:version');
+    expect(lockService.releaseLock).toHaveBeenCalledWith(
+      'job-lock:job-1',
+      'lock-token',
+    );
   });
 
   it('should not reopen expired jobs', async () => {
@@ -62,6 +78,24 @@ describe('StandbyPromotionService', () => {
     await service.promoteNextStandby('job-expired');
 
     expect(prisma.job.update).not.toHaveBeenCalled();
+  });
+
+  it('should not promote banned or suspended standby candidates', async () => {
+    prisma.application.findMany.mockResolvedValue([
+      {
+        id: 'app-banned',
+        user: { account: { status: 'BANNED', email: 'banned@example.com' } },
+      },
+      {
+        id: 'app-suspended',
+        user: { account: { status: 'SUSPENDED', email: 'susp@example.com' } },
+      },
+    ]);
+
+    await service.promoteNextStandby('job-1');
+
+    expect(prisma.application.update).not.toHaveBeenCalled();
+    expect(rmqClient.emit).not.toHaveBeenCalled();
   });
 
   it('should promote the oldest active standby candidate to SCREENING and emit event', async () => {

@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   BadRequestException,
   Inject,
+  Logger,
 } from '@nestjs/common';
 import { JobsRepository } from '../repositories/jobs.repository';
 import { JobStatusHistoryRepository } from '../repositories/jobStatusHistory.repository';
@@ -16,6 +17,8 @@ import { PaymentsService } from '../payments/payments.service';
 
 @Injectable()
 export class JobsService {
+  private readonly logger = new Logger(JobsService.name);
+
   constructor(
     private readonly jobsRepository: JobsRepository,
     private readonly statusHistoryRepository: JobStatusHistoryRepository,
@@ -36,7 +39,10 @@ export class JobsService {
         }
       }
     } catch (e) {
-      console.error('[Redis Error] Failed to invalidate job lists cache', e);
+      this.logger.error(
+        '[Redis Error] Failed to invalidate job lists cache',
+        (e as Error)?.stack,
+      );
     }
   }
 
@@ -119,7 +125,10 @@ export class JobsService {
         return JSON.parse(cached);
       }
     } catch (e) {
-      console.error(`[Redis Error] Failed to get cache for ${cacheKey}`, e);
+      this.logger.error(
+        `[Redis Error] Failed to get cache for ${cacheKey}`,
+        (e as Error)?.stack,
+      );
     }
 
     const data = await this.jobsRepository.findAll(filters);
@@ -127,7 +136,10 @@ export class JobsService {
     try {
       await this.redis.setex(cacheKey, 30, JSON.stringify(data)); // Temporarily 30 seconds
     } catch (e) {
-      console.error(`[Redis Error] Failed to set cache for ${cacheKey}`, e);
+      this.logger.error(
+        `[Redis Error] Failed to set cache for ${cacheKey}`,
+        (e as Error)?.stack,
+      );
     }
 
     return data;
@@ -148,7 +160,10 @@ export class JobsService {
         return JSON.parse(cached);
       }
     } catch (e) {
-      console.error(`[Redis Error] Failed to get cache for ${cacheKey}`, e);
+      this.logger.error(
+        `[Redis Error] Failed to get cache for ${cacheKey}`,
+        (e as Error)?.stack,
+      );
     }
 
     const job = await this.jobsRepository.findById(id);
@@ -159,7 +174,10 @@ export class JobsService {
     try {
       await this.redis.setex(cacheKey, 30, JSON.stringify(job)); // Temporarily 30 seconds
     } catch (e) {
-      console.error(`[Redis Error] Failed to set cache for ${cacheKey}`, e);
+      this.logger.error(
+        `[Redis Error] Failed to set cache for ${cacheKey}`,
+        (e as Error)?.stack,
+      );
     }
 
     return job;
@@ -272,6 +290,13 @@ export class JobsService {
       }
     }
 
+    if (!isAdmin && data.status && data.status !== job.status) {
+      const allowedTransitions = new Set(['DRAFT->PUBLISHED', 'PUBLISHED->DRAFT']);
+      if (!allowedTransitions.has(`${job.status}->${data.status}`)) {
+        throw new BadRequestException('Transição de status inválida.');
+      }
+    }
+
     const updatedJob = await this.jobsRepository.update(id, data);
 
     if (data.status && data.status !== job.status) {
@@ -288,9 +313,9 @@ export class JobsService {
       await this.redis.del(`job:detail:${id}`);
       await this.invalidateListCaches();
     } catch (e) {
-      console.error(
+      this.logger.error(
         `[Redis Error] Failed to invalidate cache for job:detail:${id}`,
-        e,
+        (e as Error)?.stack,
       );
     }
 
@@ -322,9 +347,9 @@ export class JobsService {
       await this.redis.del(`job:detail:${id}`);
       await this.invalidateListCaches();
     } catch (e) {
-      console.error(
+      this.logger.error(
         `[Redis Error] Failed to invalidate cache for job:detail:${id}`,
-        e,
+        (e as Error)?.stack,
       );
     }
 

@@ -56,10 +56,10 @@ export class JobsController {
     let status: JobStatus | undefined = JobStatus.PUBLISHED; // default for Candidates / User
 
     if (
-      req?.user?.role === Role.Company ||
-      req?.user?.role === Role.Admin
+      req?.user?.role === Role.Admin ||
+      (req?.user?.role === Role.Company && companyId === req.user.profileId)
     ) {
-      status = undefined; // Do not force PUBLISHED status for verified company/admin
+      status = undefined; // Only admin or a company querying its own jobs may see non-PUBLISHED statuses
     }
 
     return this.jobsService.findAll({

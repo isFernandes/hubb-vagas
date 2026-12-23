@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AccountsController } from './accounts.controller';
 import { AccountsService } from './accounts.service';
+import { CnpjValidationService } from './cnpj-validation.service';
 import { AccountsRepository } from '../repositories/accounts.repository';
 import { AuthService } from 'src/auth/auth.service';
 
@@ -26,6 +27,7 @@ describe('AccountsController', () => {
       controllers: [AccountsController],
       providers: [
         AccountsService,
+        CnpjValidationService,
         {
           provide: AccountsRepository,
           useValue: mockAccountsRepository,

@@ -6,6 +6,7 @@ import {
 import { PrismaService } from '../infra/prisma/prisma.service';
 import { TransactionStatus } from '../infra/prisma/generated/client';
 import { PaymentsService } from './payments.service';
+import { parsePagination } from '../utils/pagination.util';
 
 @Injectable()
 export class DisputesService {
@@ -15,12 +16,18 @@ export class DisputesService {
   ) {}
 
   async getDisputes(page = 1, limit = 10, status?: string) {
-    const safePage = Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
-    const safeLimit =
-      Number.isFinite(limit) && limit > 0 && limit <= 100
-        ? Math.floor(limit)
-        : 10;
-    const skip = (safePage - 1) * safeLimit;
+    const { page: safePage, limit: safeLimit, skip, take } = parsePagination(
+      page,
+      limit,
+      { defaultLimit: 10, maxLimit: 100 },
+    );
+
+    if (
+      status &&
+      !Object.values(TransactionStatus).includes(status as TransactionStatus)
+    ) {
+      throw new BadRequestException('Status de transação inválido.');
+    }
 
     const where: any = status
       ? { status: status as TransactionStatus }
@@ -35,7 +42,7 @@ export class DisputesService {
       this.prisma.transaction.findMany({
         where,
         skip,
-        take: safeLimit,
+        take,
         include: {
           job: {
             include: {

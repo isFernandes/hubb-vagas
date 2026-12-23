@@ -2,6 +2,7 @@ import { Module, Global, Inject, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import { LockService } from './lock.service';
+import { SessionStoreService } from './session-store.service';
 
 @Global()
 @Module({
@@ -16,8 +17,9 @@ import { LockService } from './lock.service';
       inject: [ConfigService],
     },
     LockService,
+    SessionStoreService,
   ],
-  exports: ['REDIS_CLIENT', LockService],
+  exports: ['REDIS_CLIENT', LockService, SessionStoreService],
 })
 export class RedisModule implements OnModuleDestroy {
   constructor(@Inject('REDIS_CLIENT') private readonly redis: Redis) {}

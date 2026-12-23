@@ -16,8 +16,7 @@ describe('DisputesController', () => {
   it('should pass req.user.id when creating a dispute', async () => {
     await controller.createDispute(
       { user: { id: 'company-acc-1', role: 'COMPANY' } },
-      'tx-1',
-      'Service issue',
+      { transactionId: 'tx-1', reason: 'Service issue' },
     );
 
     expect(disputesService.createDispute).toHaveBeenCalledWith(
@@ -31,7 +30,7 @@ describe('DisputesController', () => {
     await controller.resolveDispute(
       { user: { id: 'admin-acc-1', role: 'ADMIN' } },
       'tx-1',
-      'REFUND',
+      { action: 'REFUND' },
     );
 
     expect(disputesService.resolveDispute).toHaveBeenCalledWith(

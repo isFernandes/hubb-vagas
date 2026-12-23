@@ -4,6 +4,9 @@ import { api } from '../../lib/api';
 import { toast } from 'sonner';
 import { AvatarUpload } from '../../components/ui/AvatarUpload';
 import { ActiveSessionsPanel } from '../../components/ActiveSessionsPanel';
+import { QueryErrorState } from '@/components/QueryErrorState';
+import { DetailSkeleton } from '@/components/Skeletons';
+import { Label } from '@/components/ui/label';
 
 export default function AdminSettings() {
   const queryClient = useQueryClient();
@@ -15,7 +18,7 @@ export default function AdminSettings() {
   const [name, setName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
 
-  const { data: globalSettings, isLoading, isError } = useQuery({
+  const { data: globalSettings, isLoading, isError, refetch } = useQuery({
     queryKey: ['admin-settings'],
     queryFn: async () => {
       const response = await api.get('/admin/settings');
@@ -81,30 +84,40 @@ export default function AdminSettings() {
     onError: () => toast.error('Falha ao atualizar o perfil'),
   });
 
-  if (isLoading) return <div className="text-gray-500">Carregando configurações...</div>;
+  if (isLoading) return <DetailSkeleton className="max-w-3xl" />;
+
+  if (isError) {
+    return (
+      <QueryErrorState
+        title="Erro ao carregar configurações"
+        onRetry={() => refetch()}
+        className="max-w-3xl"
+      />
+    );
+  }
 
   return (
-    <div className="space-y-6 max-w-3xl">
-      <h1 className="text-2xl font-bold text-gray-800">Configurações</h1>
+    <div className="max-w-3xl space-y-6">
+      <h1 className="text-2xl font-bold text-slate-100">Configurações</h1>
 
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          className={`px-4 py-2 rounded ${activeTab === 'global' ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-700'}`}
+          className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${activeTab === 'global' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
           onClick={() => setActiveTab('global')}
         >
           Configurações Globais
         </button>
         <button
           type="button"
-          className={`px-4 py-2 rounded ${activeTab === 'profile' ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-700'}`}
+          className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${activeTab === 'profile' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
           onClick={() => setActiveTab('profile')}
         >
           Meu Perfil
         </button>
         <button
           type="button"
-          className={`px-4 py-2 rounded ${activeTab === 'security' ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-700'}`}
+          className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${activeTab === 'security' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
           onClick={() => setActiveTab('security')}
         >
           Sessões Ativas
@@ -117,29 +130,31 @@ export default function AdminSettings() {
             e.preventDefault();
             globalMutation.mutate();
           }}
-          className="bg-white rounded-lg shadow border border-gray-200 p-6 space-y-6"
+          className="space-y-6 rounded-xl border border-slate-800 bg-slate-900 p-6"
         >
           <div>
-            <label className="block text-sm font-medium text-gray-700">Taxa da Plataforma (%)</label>
+            <Label htmlFor="platform-fee" className="text-slate-300">Taxa da Plataforma (%)</Label>
             <input
+              id="platform-fee"
               type="number"
               step="0.01"
               min="0"
               max="100"
               required
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-gray-900"
+              className="mt-1 block w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
               value={platformFeePercentage}
               onChange={(e) => setPlatformFeePercentage(Number(e.target.value))}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700">Preço Mínimo por Vaga (Centavos)</label>
+            <Label htmlFor="min-job-price" className="text-slate-300">Preço Mínimo por Vaga (Centavos)</Label>
             <input
+              id="min-job-price"
               type="number"
               min="0"
               step="1"
               required
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-gray-900"
+              className="mt-1 block w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
               value={minimumJobPriceCents}
               onChange={(e) => setMinimumJobPriceCents(Number(e.target.value))}
             />
@@ -148,7 +163,7 @@ export default function AdminSettings() {
             <button
               type="submit"
               disabled={globalMutation.isPending}
-              className="py-2 px-4 rounded-md text-sm font-medium text-white bg-blue-600 hover:bg-blue-700"
+              className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
             >
               {globalMutation.isPending ? 'Salvando...' : 'Salvar Configurações Globais'}
             </button>
@@ -162,14 +177,15 @@ export default function AdminSettings() {
             e.preventDefault();
             profileMutation.mutate();
           }}
-          className="bg-white rounded-lg shadow border border-gray-200 p-6 space-y-6"
+          className="space-y-6 rounded-xl border border-slate-800 bg-slate-900 p-6"
         >
           <AvatarUpload defaultImage={avatarUrl} onImageCompressed={setAvatarUrl} />
           <div>
-            <label className="block text-sm font-medium text-gray-700">Nome</label>
+            <Label htmlFor="admin-name" className="text-slate-300">Nome</Label>
             <input
+              id="admin-name"
               type="text"
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-gray-900"
+              className="mt-1 block w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Nome do Admin"
@@ -179,7 +195,7 @@ export default function AdminSettings() {
             <button
               type="submit"
               disabled={profileMutation.isPending}
-              className="py-2 px-4 rounded-md text-sm font-medium text-white bg-blue-600 hover:bg-blue-700"
+              className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
             >
               {profileMutation.isPending ? 'Salvando...' : 'Salvar Perfil'}
             </button>
@@ -187,7 +203,7 @@ export default function AdminSettings() {
         </form>
       )}
 
-      {activeTab === 'security' && <ActiveSessionsPanel light />}
+      {activeTab === 'security' && <ActiveSessionsPanel />}
     </div>
   );
 }

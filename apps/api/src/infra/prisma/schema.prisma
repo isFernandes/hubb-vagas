@@ -26,6 +26,7 @@ model Account {
   reportsTarget      Report[]           @relation("ReportTarget")
   reportsResolved    Report[]           @relation("ReportResolver")
 
+  @@index([role, created_at])
   @@map("accounts")
 }
 
@@ -104,6 +105,7 @@ model Job {
 
   @@index([status, expiresAt])
   @@index([companyId])
+  @@index([createdAt])
   @@map("jobs")
 }
 
@@ -178,6 +180,7 @@ model AccountAuditLog {
   reason         String
   createdAt      DateTime      @default(now())
 
+  @@index([accountId, createdAt])
   @@map("account_audit_logs")
 }
 
@@ -215,6 +218,8 @@ model Report {
   updatedAt         DateTime     @updatedAt
 
   @@index([status, createdAt])
+  @@index([reportedTransactionId])
+  @@index([reportedAccountId, type, status])
   @@map("reports")
 }
 
@@ -269,5 +274,6 @@ model Transaction {
   reports         Report[]
 
   @@index([status, createdAt])
+  @@index([jobId, applicationId, status])
   @@map("transactions")
 }

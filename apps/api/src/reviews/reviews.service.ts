@@ -66,24 +66,57 @@ export class ReviewsService {
       throw new ConflictException('Review already exists');
     }
 
-    // Create review
-    const review = await this.prisma.review.create({
-      data: {
-        applicationId,
-        direction,
-        rating,
-        comment,
-      },
+    const runTransaction =
+      typeof (this.prisma as any).$transaction === 'function'
+        ? (fn: (tx: any) => Promise<any>) => this.prisma.$transaction(fn)
+        : (fn: (tx: any) => Promise<any>) => fn(this.prisma);
+
+    return runTransaction(async (tx: any) => {
+      const review = await tx.review.create({
+        data: {
+          applicationId,
+          direction,
+          rating,
+          comment,
+        },
+      });
+
+      if (direction === 'COMPANY_TO_USER') {
+        const agg = await tx.review.aggregate({
+          where: {
+            direction: 'COMPANY_TO_USER',
+            application: { userId: application.userId },
+          },
+          _avg: { rating: true },
+          _count: { rating: true },
+        });
+        await tx.user.update({
+          where: { id: application.userId },
+          data: {
+            reviewCount: agg._count.rating || 0,
+            averageRating: agg._avg.rating || 0,
+          },
+        });
+      } else {
+        const agg = await tx.review.aggregate({
+          where: {
+            direction: 'USER_TO_COMPANY',
+            application: { job: { companyId: application.job.companyId } },
+          },
+          _avg: { rating: true },
+          _count: { rating: true },
+        });
+        await tx.company.update({
+          where: { id: application.job.companyId },
+          data: {
+            reviewCount: agg._count.rating || 0,
+            averageRating: agg._avg.rating || 0,
+          },
+        });
+      }
+
+      return review;
     });
-
-    // Recalculate average
-    if (direction === 'COMPANY_TO_USER') {
-      await this.updateUserRating(application.userId);
-    } else {
-      await this.updateCompanyRating(application.job.companyId);
-    }
-
-    return review;
   }
 
   async recalculateUserRating(userId: string) {
@@ -129,36 +162,62 @@ export class ReviewsService {
   }
 
   async getUserReviews(userId: string) {
-    const apps = await this.prisma.application.findMany({
-      where: { userId },
-      select: { id: true, job: { include: { company: true } } },
-    });
-    const appIds = apps.map((a) => a.id);
-
     return this.prisma.review.findMany({
-      where: { applicationId: { in: appIds }, direction: 'COMPANY_TO_USER' },
-      include: {
-        application: { include: { job: { include: { company: true } } } },
+      where: {
+        direction: 'COMPANY_TO_USER',
+        application: { userId },
       },
+      include: {
+        application: {
+          select: {
+            id: true,
+            jobId: true,
+            job: {
+              select: {
+                id: true,
+                title: true,
+                company: {
+                  select: {
+                    id: true,
+                    name: true,
+                    avatarUrl: true,
+                    averageRating: true,
+                    reviewCount: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
     });
   }
 
   async getCompanyReviews(companyId: string) {
-    const jobs = await this.prisma.job.findMany({
-      where: { companyId },
-      select: { id: true },
-    });
-    const jobIds = jobs.map((j) => j.id);
-
-    const apps = await this.prisma.application.findMany({
-      where: { jobId: { in: jobIds } },
-      select: { id: true, user: true },
-    });
-    const appIds = apps.map((a) => a.id);
-
     return this.prisma.review.findMany({
-      where: { applicationId: { in: appIds }, direction: 'USER_TO_COMPANY' },
-      include: { application: { include: { user: true } } },
+      where: {
+        direction: 'USER_TO_COMPANY',
+        application: { job: { companyId } },
+      },
+      include: {
+        application: {
+          select: {
+            id: true,
+            jobId: true,
+            user: {
+              select: {
+                id: true,
+                name: true,
+                avatarUrl: true,
+                averageRating: true,
+                reviewCount: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
     });
   }
 }

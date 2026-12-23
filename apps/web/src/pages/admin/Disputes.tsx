@@ -4,10 +4,31 @@ import { api } from '../../lib/api';
 import { getApiErrorMessage } from '../../lib/error';
 import { toast } from 'sonner';
 import { Button } from '../../components/ui/button';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { QueryErrorState } from '@/components/QueryErrorState';
+import { TableSkeleton } from '@/components/Skeletons';
+import { StatusBadge } from '@/components/StatusBadge';
+import { getTransactionStatus } from '@/lib/status';
+import { formatCurrency } from '@/lib/formatters';
+
+interface DisputeItem {
+  id: string;
+  amountCents?: number;
+  status: string;
+  job?: { title?: string; company?: { name?: string } };
+  reports?: Array<{ description?: string }>;
+}
+
+interface PendingAction {
+  id: string;
+  action: 'REFUND' | 'RELEASE';
+  amountCents?: number;
+}
 
 export default function AdminDisputes() {
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState('');
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['admin-disputes', page, statusFilter],
@@ -25,6 +46,7 @@ export default function AdminDisputes() {
     },
     onSuccess: () => {
       toast.success('Disputa resolvida com sucesso!');
+      setPendingAction(null);
       refetch();
     },
     onError: (err: unknown) => {
@@ -32,102 +54,97 @@ export default function AdminDisputes() {
     },
   });
 
-  const items = data?.data || [];
-  const total = data?.total ?? 0;
+  const items: DisputeItem[] = data?.data || [];
+  const total: number = data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / 10));
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold text-gray-800">Moderação de Disputas</h1>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-2xl font-bold text-slate-100">Moderação de Disputas</h1>
       </div>
 
-      <div className="bg-white rounded-lg shadow overflow-hidden border border-gray-200">
-        <div className="p-4 border-b border-gray-200 bg-gray-50 flex gap-4">
+      <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
+        <div className="flex gap-4 border-b border-slate-800 bg-slate-950/60 p-4">
           <select
+            aria-label="Filtrar disputas por status"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            className="border rounded px-3 py-1.5 text-sm text-gray-800"
+            className="rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
           >
             <option value="">Todas as disputas</option>
-            <option value="DISPUTED">Em Disputa</option>
+            <option value="DISPUTED">Em disputa</option>
             <option value="REFUNDED">Reembolsadas</option>
             <option value="APPROVED">Liberadas</option>
           </select>
         </div>
 
         {isLoading ? (
-          <div className="p-8 text-center text-gray-500">Carregando...</div>
-        ) : isError ? (
-          <div className="p-8 text-center space-y-3">
-            <p className="text-red-500">Erro ao carregar disputas.</p>
-            <Button variant="outline" onClick={() => refetch()}>Tentar Novamente</Button>
+          <div className="p-4">
+            <TableSkeleton rows={5} columns={6} className="border-0 bg-transparent p-0" />
           </div>
+        ) : isError ? (
+          <QueryErrorState
+            title="Erro ao carregar disputas"
+            onRetry={() => refetch()}
+            className="border-0 rounded-none"
+          />
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
+              <table className="min-w-full divide-y divide-slate-800">
+                <thead className="bg-slate-950/60">
                   <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Transação</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Vaga / Empresa</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Valor</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Motivo</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                    <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Ações</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Transação</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Vaga / Empresa</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Valor</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Motivo</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Status</th>
+                    <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Ações</th>
                   </tr>
                 </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {items.map((tx: any) => (
-                    <tr key={tx.id}>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                <tbody className="divide-y divide-slate-800 bg-slate-900">
+                  {items.map((tx) => (
+                    <tr key={tx.id} className="hover:bg-slate-800/50">
+                      <td className="whitespace-nowrap px-6 py-4 text-sm text-slate-300">
                         {tx.id.substring(0, 8)}...
                       </td>
-                      <td className="px-6 py-4 text-sm text-gray-700">
+                      <td className="px-6 py-4 text-sm text-slate-200">
                         <div className="font-medium">{tx.job?.title || '-'}</div>
-                        <div className="text-xs text-gray-500">{tx.job?.company?.name || '-'}</div>
+                        <div className="text-xs text-slate-400">{tx.job?.company?.name || '-'}</div>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                        {((tx.amountCents ?? 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                      <td className="whitespace-nowrap px-6 py-4 text-sm text-slate-100">
+                        {formatCurrency(tx.amountCents)}
                       </td>
-                      <td className="px-6 py-4 text-sm text-gray-500 max-w-xs truncate">
+                      <td className="max-w-xs truncate px-6 py-4 text-sm text-slate-400">
                         {tx.reports?.[0]?.description || '-'}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span
-                          className={`px-2 py-1 text-xs rounded-full font-medium ${
-                            tx.status === 'DISPUTED'
-                              ? 'bg-red-100 text-red-800'
-                              : tx.status === 'REFUNDED'
-                                ? 'bg-gray-100 text-gray-800'
-                                : 'bg-green-100 text-green-800'
-                          }`}
-                        >
-                          {tx.status === 'DISPUTED'
-                            ? 'Em Disputa'
-                            : tx.status === 'REFUNDED'
-                              ? 'Reembolsada'
-                              : 'Aprovada'}
-                        </span>
+                      <td className="whitespace-nowrap px-6 py-4">
+                        <StatusBadge meta={getTransactionStatus(tx.status)} />
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                      <td className="whitespace-nowrap px-6 py-4 text-right text-sm font-medium">
                         {tx.status === 'DISPUTED' && (
                           <div className="flex justify-end gap-2">
                             <Button
                               size="sm"
-                              variant="destructive"
                               disabled={resolveMutation.isPending}
-                              onClick={() => resolveMutation.mutate({ id: tx.id, action: 'REFUND' })}
+                              className="bg-red-600 text-white hover:bg-red-500"
+                              onClick={() =>
+                                setPendingAction({ id: tx.id, action: 'REFUND', amountCents: tx.amountCents })
+                              }
                             >
                               Reembolsar
                             </Button>
                             <Button
                               size="sm"
                               disabled={resolveMutation.isPending}
-                              className="bg-green-600 hover:bg-green-700 text-white"
-                              onClick={() => resolveMutation.mutate({ id: tx.id, action: 'RELEASE' })}
+                              className="bg-emerald-600 text-white hover:bg-emerald-500"
+                              onClick={() =>
+                                setPendingAction({ id: tx.id, action: 'RELEASE', amountCents: tx.amountCents })
+                              }
                             >
                               Liberar Pagamento
                             </Button>
@@ -138,7 +155,7 @@ export default function AdminDisputes() {
                   ))}
                   {items.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-6 py-8 text-center text-gray-500">
+                      <td colSpan={6} className="px-6 py-8 text-center text-slate-400">
                         Nenhuma disputa encontrada.
                       </td>
                     </tr>
@@ -146,7 +163,7 @@ export default function AdminDisputes() {
                 </tbody>
               </table>
             </div>
-            <div className="bg-white px-4 py-3 border-t border-gray-200 flex items-center justify-between">
+            <div className="flex items-center justify-between border-t border-slate-800 bg-slate-950/40 px-4 py-3">
               <Button
                 variant="outline"
                 size="sm"
@@ -155,8 +172,8 @@ export default function AdminDisputes() {
               >
                 Anterior
               </Button>
-              <span className="text-xs text-gray-500">
-                Página {page} • Total: {total}
+              <span className="text-xs text-slate-400">
+                Página {page} de {totalPages} ({total} itens)
               </span>
               <Button
                 variant="outline"
@@ -170,6 +187,25 @@ export default function AdminDisputes() {
           </>
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingAction)}
+        onOpenChange={(open) => !open && setPendingAction(null)}
+        title={pendingAction?.action === 'REFUND' ? 'Confirmar reembolso' : 'Confirmar liberação'}
+        description={
+          pendingAction?.action === 'REFUND'
+            ? `Tem certeza que deseja reembolsar ${formatCurrency(pendingAction.amountCents)}? Esta ação não pode ser desfeita.`
+            : `Tem certeza que deseja liberar o pagamento de ${formatCurrency(pendingAction?.amountCents)}? Esta ação não pode ser desfeita.`
+        }
+        confirmLabel={pendingAction?.action === 'REFUND' ? 'Reembolsar' : 'Liberar Pagamento'}
+        variant={pendingAction?.action === 'REFUND' ? 'destructive' : 'default'}
+        isLoading={resolveMutation.isPending}
+        onConfirm={() => {
+          if (pendingAction) {
+            resolveMutation.mutate({ id: pendingAction.id, action: pendingAction.action });
+          }
+        }}
+      />
     </div>
   );
 }

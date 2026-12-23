@@ -7,9 +7,11 @@ import {
   Request,
   UnauthorizedException,
   Inject,
+  Optional,
 } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
+import { SessionStoreService } from '../infra/redis/session-store.service';
 
 export interface ActiveSession {
   jti: string;
@@ -22,7 +24,10 @@ export interface ActiveSession {
 @Controller('auth/sessions')
 @UseGuards(JwtAuthGuard)
 export class SessionsController {
-  constructor(@Inject('REDIS_CLIENT') private readonly redis: Redis) {}
+  constructor(
+    @Inject('REDIS_CLIENT') private readonly redis: Redis,
+    @Optional() private readonly sessionStore?: SessionStoreService,
+  ) {}
 
   @Get()
   async getSessions(@Request() req: any): Promise<ActiveSession[]> {
@@ -118,30 +123,8 @@ export class SessionsController {
   }
 
   private async scanKeys(pattern: string): Promise<string[]> {
-    if (typeof this.redis.scan === 'function') {
-      let cursor = '0';
-      const keys: string[] = [];
-      do {
-        const [nextCursor, matchedKeys] = await this.redis.scan(
-          cursor,
-          'MATCH',
-          pattern,
-          'COUNT',
-          100,
-        );
-        cursor = nextCursor;
-        if (matchedKeys && matchedKeys.length > 0) {
-          keys.push(...matchedKeys);
-        }
-      } while (cursor !== '0');
-      return Array.from(new Set(keys));
-    }
-
-    if (typeof this.redis.keys === 'function') {
-      return await this.redis.keys(pattern);
-    }
-
-    return [];
+    const store = this.sessionStore ?? new SessionStoreService(this.redis);
+    return store.scanKeys(pattern);
   }
 
   private extractJti(req: any): string | undefined {

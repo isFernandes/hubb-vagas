@@ -8,7 +8,16 @@ import { ArrowLeft, MapPin, Briefcase, Calendar, CheckCircle, Star, Clock, Alert
 import { useAuth } from '@/contexts/AuthContext';
 import { ReviewModal } from '@/components/ReviewModal';
 import { ReportModal } from '@/components/ReportModal';
+import { QueryErrorState } from '@/components/QueryErrorState';
+import { DetailSkeleton } from '@/components/Skeletons';
+import { formatCurrency, formatDate } from '@/lib/formatters';
 import { toast } from 'sonner';
+
+interface JobApplicationRef {
+  id: string;
+  userId: string;
+  status: string;
+}
 
 export default function JobDetailsCandidate() {
   const { id } = useParams();
@@ -19,7 +28,7 @@ export default function JobDetailsCandidate() {
 
   const { user } = useAuth();
 
-  const { data: job, isLoading } = useQuery({
+  const { data: job, isLoading, isError, refetch } = useQuery({
     queryKey: ['job-details-public', id],
     queryFn: async () => {
       const { data } = await api.get(`/jobs/${id}`);
@@ -28,7 +37,10 @@ export default function JobDetailsCandidate() {
     enabled: !!id && !!user,
   });
 
-  const application = job?.applications?.find((app: any) => app.userId === user?.profileId) || null;
+  const application =
+    (job?.applications as JobApplicationRef[] | undefined)?.find(
+      (app) => app.userId === user?.profileId,
+    ) || null;
   const applied = Boolean(application);
 
   const { data: hasConflict } = useQuery({
@@ -55,96 +67,113 @@ export default function JobDetailsCandidate() {
     },
   });
 
-  if (isLoading) return <div className="min-h-screen bg-slate-950 p-12 text-slate-400">Carregando detalhes da vaga...</div>;
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-slate-950 p-6 md:p-12">
+        <DetailSkeleton className="mx-auto max-w-4xl" />
+      </div>
+    );
+  }
+  if (isError) {
+    return (
+      <div className="min-h-screen bg-slate-950 p-6 md:p-12">
+        <QueryErrorState
+          title="Erro ao carregar detalhes da vaga"
+          onRetry={() => refetch()}
+          className="mx-auto max-w-2xl"
+        />
+      </div>
+    );
+  }
   if (!job) return <div className="min-h-screen bg-slate-950 p-12 text-slate-400">Vaga não encontrada.</div>;
 
   const approvedCount =
     typeof job.approvedCount === 'number'
       ? job.approvedCount
-      : (job.applications?.filter((a: any) => a.status === 'APPROVED').length || 0);
+      : ((job.applications as JobApplicationRef[] | undefined)?.filter((a) => a.status === 'APPROVED').length || 0);
   const canApply = job.status === 'PUBLISHED';
   const canReview =
     application?.status === 'APPROVED' &&
     (job.status === 'CLOSED_HIRED' || job.positionsAvailable > 1);
 
   return (
-    <div className="min-h-screen bg-slate-950 p-6 md:p-12 text-slate-100">
-      <div className="max-w-4xl mx-auto">
-        <div className="flex items-center justify-between mb-6">
-          <Button variant="ghost" onClick={() => navigate('/jobs')} className="text-slate-400 hover:text-white hover:bg-slate-900">
+    <div className="min-h-screen bg-slate-950 p-6 text-slate-100 md:p-12">
+      <div className="mx-auto max-w-4xl">
+        <div className="mb-6 flex items-center justify-between">
+          <Button variant="ghost" onClick={() => navigate('/jobs')} className="text-slate-400 hover:bg-slate-900 hover:text-white">
             <ArrowLeft className="mr-2 h-4 w-4" /> Voltar
           </Button>
           <Button
             variant="ghost"
             size="sm"
             onClick={() => setIsReportOpen(true)}
-            className="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10"
+            className="text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
           >
             <Flag className="mr-2 h-4 w-4" /> Denunciar Vaga
           </Button>
         </div>
 
-        <div className="bg-slate-900/50 p-8 md:p-10 rounded-2xl border border-slate-800 shadow-2xl relative overflow-hidden">
-          <div className="absolute top-0 right-0 p-8 opacity-10">
+        <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/50 p-8 shadow-2xl md:p-10">
+          <div className="pointer-events-none absolute right-0 top-0 p-8 opacity-10">
             <Briefcase className="h-40 w-40 text-indigo-500" />
           </div>
 
           <div className="relative z-10">
-            <h1 className="text-4xl font-extrabold tracking-tight text-white mb-2">{job.title}</h1>
-            <div className="flex items-center gap-3 mb-6 flex-wrap">
-              <p className="text-xl text-indigo-400 font-medium">{job.company?.name || 'Empresa Confidencial'}</p>
+            <h1 className="mb-2 text-4xl font-extrabold tracking-tight text-white">{job.title}</h1>
+            <div className="mb-6 flex flex-wrap items-center gap-3">
+              <p className="text-xl font-medium text-indigo-400">{job.company?.name || 'Empresa Confidencial'}</p>
               {job.company?.reviewCount > 0 && (
-                <span className="inline-flex items-center text-sm text-amber-400 bg-amber-500/10 px-2.5 py-0.5 rounded-full">
-                  <Star className="h-3.5 w-3.5 mr-1 fill-amber-400" />
+                <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2.5 py-0.5 text-sm text-amber-400">
+                  <Star className="mr-1 h-3.5 w-3.5 fill-amber-400" />
                   {Number(job.company.averageRating).toFixed(1)} ({job.company.reviewCount})
                 </span>
               )}
             </div>
 
-            <div className="mb-6 inline-block bg-indigo-500/20 border border-indigo-500/50 text-indigo-300 px-4 py-1.5 rounded-full font-semibold text-sm">
+            <div className="mb-6 inline-block rounded-full border border-indigo-500/50 bg-indigo-500/20 px-4 py-1.5 text-sm font-semibold text-indigo-300">
               Vagas disponíveis: {Math.max(0, job.positionsAvailable - approvedCount)}
             </div>
 
-            <div className="flex flex-wrap gap-4 text-slate-300 mb-8 pb-8 border-b border-slate-800">
-              <div className="flex items-center bg-slate-950/50 px-3 py-1.5 rounded-md"><MapPin className="mr-2 h-4 w-4 text-indigo-500" /> {job.location}</div>
-              <div className="flex items-center bg-slate-950/50 px-3 py-1.5 rounded-md"><Briefcase className="mr-2 h-4 w-4 text-indigo-500" /> {job.contractType}</div>
-              <div className="flex items-center bg-slate-950/50 px-3 py-1.5 rounded-md"><Calendar className="mr-2 h-4 w-4 text-indigo-500" /> Expira em: {new Date(job.expirationDate || job.expiresAt).toLocaleDateString('pt-BR')}</div>
+            <div className="mb-8 flex flex-wrap gap-4 border-b border-slate-800 pb-8 text-slate-300">
+              <div className="flex items-center rounded-md bg-slate-950/50 px-3 py-1.5"><MapPin className="mr-2 h-4 w-4 text-indigo-500" /> {job.location}</div>
+              <div className="flex items-center rounded-md bg-slate-950/50 px-3 py-1.5"><Briefcase className="mr-2 h-4 w-4 text-indigo-500" /> {job.contractType}</div>
+              <div className="flex items-center rounded-md bg-slate-950/50 px-3 py-1.5"><Calendar className="mr-2 h-4 w-4 text-indigo-500" /> Expira em: {formatDate(job.expirationDate || job.expiresAt)}</div>
               {job.executionDate && (
-                <div className="flex items-center bg-slate-950/50 px-3 py-1.5 rounded-md border border-indigo-500/30">
+                <div className="flex items-center rounded-md border border-indigo-500/30 bg-slate-950/50 px-3 py-1.5">
                   <Clock className="mr-2 h-4 w-4 text-indigo-400" />
-                  Execução: {new Date(job.executionDate).toLocaleDateString('pt-BR')} às {new Date(job.executionDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  Execução: {formatDate(job.executionDate)} às {new Date(job.executionDate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                   {job.durationHours ? ` - Duração: ${job.durationHours}h` : ''}
                 </div>
               )}
               {job.paymentAmountCents > 0 && (
-                <div className="flex items-center bg-slate-950/50 px-3 py-1.5 rounded-md font-bold text-emerald-400">
-                  {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(job.paymentAmountCents / 100)}
+                <div className="flex items-center rounded-md bg-slate-950/50 px-3 py-1.5 font-bold text-emerald-400">
+                  {formatCurrency(job.paymentAmountCents)}
                 </div>
               )}
             </div>
 
-            <div className="space-y-8 text-slate-300 leading-relaxed text-lg">
+            <div className="space-y-8 text-lg leading-relaxed text-slate-300">
               <div>
-                <h3 className="text-xl font-bold text-white mb-4">Sobre a Vaga</h3>
+                <h3 className="mb-4 text-xl font-bold text-white">Sobre a Vaga</h3>
                 <p className="whitespace-pre-wrap">{job.description}</p>
               </div>
               <div>
-                <h3 className="text-xl font-bold text-white mb-4">Requisitos</h3>
+                <h3 className="mb-4 text-xl font-bold text-white">Requisitos</h3>
                 <p className="whitespace-pre-wrap">{job.requirements}</p>
               </div>
             </div>
 
-            <div className="mt-12 pt-8 border-t border-slate-800">
+            <div className="mt-12 border-t border-slate-800 pt-8">
               {applied ? (
                 <div className="flex flex-col gap-4">
-                  <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-lg flex items-center justify-center text-emerald-400">
+                  <div className="flex items-center justify-center rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-4 text-emerald-400">
                     <CheckCircle className="mr-2 h-5 w-5" /> Candidatura enviada com sucesso!
                   </div>
                   {canReview && (
                     <Button
                       size="lg"
                       variant="outline"
-                      className="w-full md:w-auto text-lg border-indigo-500 text-indigo-400 hover:bg-indigo-500 hover:text-white"
+                      className="w-full border-indigo-500 text-lg text-indigo-400 hover:bg-indigo-500 hover:text-white md:w-auto"
                       onClick={() => setIsReviewOpen(true)}
                     >
                       <Star className="mr-2 h-5 w-5" /> Avaliar Empresa
@@ -152,14 +181,14 @@ export default function JobDetailsCandidate() {
                   )}
                 </div>
               ) : !canApply ? (
-                <div className="p-4 bg-slate-800/60 border border-slate-700 rounded-lg text-slate-300 text-center">
+                <div className="rounded-lg border border-slate-700 bg-slate-800/60 p-4 text-center text-slate-300">
                   Esta vaga não está mais recebendo candidaturas.
                 </div>
               ) : (
                 <div className="flex flex-col gap-4">
                   {hasConflict?.hasConflict && (
-                    <div className="p-4 bg-rose-500/10 border border-rose-500/30 rounded-lg flex items-start text-rose-400 text-sm">
-                      <AlertTriangle className="mr-3 h-5 w-5 shrink-0 mt-0.5" />
+                    <div className="flex items-start rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-400">
+                      <AlertTriangle className="mr-3 mt-0.5 h-5 w-5 shrink-0" />
                       <div>
                         <strong>Atenção:</strong> {hasConflict.message || 'Você já possui um bico aprovado neste horário.'}
                         <br />
@@ -169,7 +198,7 @@ export default function JobDetailsCandidate() {
                   )}
                   <Button
                     size="lg"
-                    className="w-full md:w-auto text-lg px-12 py-6 bg-indigo-600 hover:bg-indigo-700 text-white shadow-[0_0_20px_rgba(79,70,229,0.4)] transition-all hover:shadow-[0_0_30px_rgba(79,70,229,0.6)]"
+                    className="w-full bg-indigo-600 px-12 py-6 text-lg text-white shadow-[0_0_20px_rgba(79,70,229,0.4)] transition-all hover:bg-indigo-700 hover:shadow-[0_0_30px_rgba(79,70,229,0.6)] md:w-auto"
                     disabled={applyMutation.isPending || hasConflict?.hasConflict}
                     onClick={() => applyMutation.mutate()}
                   >

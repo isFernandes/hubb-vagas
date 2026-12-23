@@ -44,8 +44,14 @@ export class PrismaAccountsRepository implements AccountsRepository {
     });
   }
 
-  async findAll(): Promise<any[]> {
-    return this.prisma.account.findMany();
+  async findAll(pagination?: {
+    skip?: number;
+    take?: number;
+  }): Promise<any[]> {
+    return this.prisma.account.findMany({
+      ...(pagination?.skip !== undefined ? { skip: pagination.skip } : {}),
+      ...(pagination?.take !== undefined ? { take: pagination.take } : {}),
+    });
   }
 
   async findById(id: string): Promise<any> {

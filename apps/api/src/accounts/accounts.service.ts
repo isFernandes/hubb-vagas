@@ -11,6 +11,7 @@ import { AccountsRepository } from '../repositories/accounts.repository';
 import { AuthService } from 'src/auth/auth.service';
 import { ClientProxy } from '@nestjs/microservices';
 import * as bcrypt from 'bcrypt';
+import { parsePagination } from '../utils/pagination.util';
 
 @Injectable()
 export class AccountsService {
@@ -70,8 +71,12 @@ export class AccountsService {
     return this.sanitizeAccount(account);
   }
 
-  async findAll() {
-    const accounts = await this.accountsRepository.findAll();
+  async findAll(page?: unknown, limit?: unknown) {
+    const { skip, take } = parsePagination(page, limit, {
+      defaultLimit: 100,
+      maxLimit: 100,
+    });
+    const accounts = await this.accountsRepository.findAll({ skip, take });
     return accounts.map((account) => this.sanitizeAccount(account));
   }
 

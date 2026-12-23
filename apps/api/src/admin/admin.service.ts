@@ -5,6 +5,7 @@ import {
   ConflictException,
   BadRequestException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import Redis from 'ioredis';
 import { PrismaService } from '../infra/prisma/prisma.service';
@@ -12,6 +13,8 @@ import { AccountStatus } from '../infra/prisma/generated/client';
 import * as bcrypt from 'bcrypt';
 import { ClientProxy } from '@nestjs/microservices';
 import { StandbyPromotionService } from '../applications/standby-promotion.service';
+import { parsePagination } from '../utils/pagination.util';
+import { SessionStoreService } from '../infra/redis/session-store.service';
 
 @Injectable()
 export class AdminService {
@@ -22,6 +25,7 @@ export class AdminService {
     @Inject('REDIS_CLIENT') private readonly redis: Redis,
     @Inject('RMQ_CLIENT') private readonly client: ClientProxy,
     private readonly standbyPromotionService: StandbyPromotionService,
+    @Optional() private readonly sessionStore?: SessionStoreService,
   ) {}
 
   async getDashboardMetrics() {
@@ -129,17 +133,7 @@ export class AdminService {
         'Failed to compute admin dashboard metrics',
         (e as Error)?.stack,
       );
-      return {
-        totalUsers: 0,
-        totalCompanies: 0,
-        totalJobs: 0,
-        totalApplications: 0,
-        totalGmvCents: 0,
-        totalFeeRevenueCents: 0,
-        recentTransactions: [],
-        usersOverTime: [],
-        jobsOverTime: [],
-      };
+      throw e;
     }
   }
 
@@ -149,35 +143,30 @@ export class AdminService {
     return safe;
   }
 
-  private async revokeUserSessions(accountId: string) {
-    const pattern = `user:sessions:${accountId}:*`;
-    let keys: string[] = [];
-    if (typeof this.redis.scan === 'function') {
-      let cursor = '0';
-      do {
-        const [nextCursor, matchedKeys] = await this.redis.scan(
-          cursor,
-          'MATCH',
-          pattern,
-          'COUNT',
-          100,
-        );
-        cursor = nextCursor;
-        if (matchedKeys?.length) {
-          keys.push(...matchedKeys);
-        }
-      } while (cursor !== '0');
-      keys = Array.from(new Set(keys));
-    } else if (typeof this.redis.keys === 'function') {
-      keys = await this.redis.keys(pattern);
-    }
-    if (keys.length > 0) {
-      await this.redis.del(...keys);
-    }
+  private async revokeUserSessions(accountId: string): Promise<number> {
+    const store = this.sessionStore ?? new SessionStoreService(this.redis);
+    return store.revokeAllByAccountId(accountId);
+  }
+
+  async revokeAccountSessions(accountId: string) {
+    const account = await this.prisma.account.findUnique({
+      where: { id: accountId },
+    });
+    if (!account) throw new NotFoundException('Account not found');
+
+    const revokedCount = await this.revokeUserSessions(accountId);
+    return {
+      message: 'Sessões revogadas com sucesso.',
+      revokedCount,
+    };
   }
 
   async getUsers(page: number, limit: number, search: string) {
-    const skip = (page - 1) * limit;
+    const { page: safePage, limit: safeLimit, skip, take } = parsePagination(
+      page,
+      limit,
+      { defaultLimit: 10, maxLimit: 100 },
+    );
 
     const where = search
       ? {
@@ -203,7 +192,7 @@ export class AdminService {
       this.prisma.account.findMany({
         where,
         skip,
-        take: limit,
+        take,
         include: {
           user: true,
           company: true,
@@ -216,8 +205,8 @@ export class AdminService {
     return {
       data: data.map((account) => this.sanitizeAccount(account)),
       total,
-      page,
-      limit,
+      page: safePage,
+      limit: safeLimit,
     };
   }
 
@@ -266,7 +255,11 @@ export class AdminService {
   }
 
   async getReports(page: number, limit: number, status: string) {
-    const skip = (page - 1) * limit;
+    const { page: safePage, limit: safeLimit, skip, take } = parsePagination(
+      page,
+      limit,
+      { defaultLimit: 10, maxLimit: 100 },
+    );
 
     const where = status ? { status: status as any } : {};
 
@@ -274,7 +267,7 @@ export class AdminService {
       this.prisma.report.findMany({
         where,
         skip,
-        take: limit,
+        take,
         include: {
           reporter: { include: { user: true, company: true } },
           reportedAccount: { include: { user: true, company: true } },
@@ -293,7 +286,7 @@ export class AdminService {
       resolvedBy: this.sanitizeAccount(report.resolvedBy),
     }));
 
-    return { data: sanitizedData, total, page, limit };
+    return { data: sanitizedData, total, page: safePage, limit: safeLimit };
   }
 
   async resolveReport(
@@ -409,11 +402,6 @@ export class AdminService {
           if (needsSuspension) {
             await this.revokeUserSessions(report.reportedAccountId!);
           }
-
-          this.client.emit('review_created', {
-            applicationId: app.id,
-            direction: 'COMPANY_TO_USER',
-          });
 
           await this.standbyPromotionService.promoteNextStandby(
             report.reportedJobId,

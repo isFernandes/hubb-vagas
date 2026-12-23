@@ -8,11 +8,24 @@ import { Input } from '@/components/ui/input';
 import { Link } from 'react-router-dom';
 import { Search, MapPin, Briefcase, Navigation, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { QueryErrorState } from '@/components/QueryErrorState';
+import { CardGridSkeleton } from '@/components/Skeletons';
+import { formatCurrency } from '@/lib/formatters';
+
+interface CandidateJob {
+  id: string;
+  title: string;
+  description: string;
+  location: string;
+  contractType: string;
+  paymentAmountCents: number;
+}
 
 export default function JobsList() {
   const { user } = useAuth();
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
+  const [locationInput, setLocationInput] = useState('');
   const [locationFilter, setLocationFilter] = useState('');
   const [contractType, setContractType] = useState('');
   const [radius, setRadius] = useState<number>(0);
@@ -25,7 +38,12 @@ export default function JobsList() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  const { data: jobs, isLoading, isError, refetch } = useQuery({
+  useEffect(() => {
+    const timer = setTimeout(() => setLocationFilter(locationInput), 300);
+    return () => clearTimeout(timer);
+  }, [locationInput]);
+
+  const { data: jobs, isLoading, isError, refetch } = useQuery<CandidateJob[]>({
     queryKey: ['candidate-jobs', search, locationFilter, contractType, radius, latitude, longitude],
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -71,38 +89,40 @@ export default function JobsList() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 p-6 md:p-12 text-slate-100">
-      <header className="flex flex-col md:flex-row justify-between items-start md:items-center mb-10 pb-6 border-b border-slate-800 gap-4">
+    <div className="min-h-screen bg-slate-950 p-6 text-slate-100 md:p-12">
+      <header className="mb-10 flex flex-col items-start justify-between gap-4 border-b border-slate-800 pb-6 md:flex-row md:items-center">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Vagas Disponíveis</h1>
-          <p className="text-slate-400 mt-1">Encontre seu próximo desafio, {user?.email}</p>
+          <p className="mt-1 text-slate-400">Encontre seu próximo desafio, {user?.email}</p>
         </div>
       </header>
 
-      <div className="max-w-3xl mb-8 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="mb-8 max-w-3xl space-y-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <div className="relative md:col-span-1">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
             <Input
               type="text"
+              aria-label="Buscar vagas por título"
               placeholder="Buscar por título..."
-              className="pl-9 bg-slate-900/80 border-slate-700 text-white focus-visible:ring-indigo-500"
+              className="border-slate-700 bg-slate-900/80 pl-9 text-white focus-visible:ring-indigo-500"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
             />
           </div>
           <Input
             type="text"
+            aria-label="Filtrar por cidade ou local"
             placeholder="Filtrar por cidade/local..."
-            className="bg-slate-900/80 border-slate-700 text-white focus-visible:ring-indigo-500"
-            value={locationFilter}
-            onChange={(e) => setLocationFilter(e.target.value)}
+            className="border-slate-700 bg-slate-900/80 text-white focus-visible:ring-indigo-500"
+            value={locationInput}
+            onChange={(e) => setLocationInput(e.target.value)}
           />
           <select
             aria-label="Tipo de contrato"
             value={contractType}
             onChange={(e) => setContractType(e.target.value)}
-            className="p-2 rounded-md bg-slate-900/80 border border-slate-700 text-white text-sm"
+            className="rounded-md border border-slate-700 bg-slate-900/80 p-2 text-sm text-white"
           >
             <option value="">Todos os contratos</option>
             <option value="Diária">Diária</option>
@@ -112,10 +132,10 @@ export default function JobsList() {
           </select>
         </div>
 
-        <div className="flex flex-col md:flex-row gap-4 items-start md:items-center bg-slate-900/50 p-4 rounded-lg border border-slate-800">
+        <div className="flex flex-col items-start gap-4 rounded-lg border border-slate-800 bg-slate-900/50 p-4 md:flex-row md:items-center">
           <Button
             variant="outline"
-            className="border-indigo-500/30 bg-indigo-500/10 text-indigo-400 hover:bg-indigo-500/20 hover:text-indigo-300 w-full md:w-auto"
+            className="w-full border-indigo-500/30 bg-indigo-500/10 text-indigo-400 hover:bg-indigo-500/20 hover:text-indigo-300 md:w-auto"
             onClick={handleGetLocation}
             disabled={isLocating}
           >
@@ -124,10 +144,11 @@ export default function JobsList() {
           </Button>
 
           {latitude !== null && longitude !== null && (
-            <div className="flex-1 flex items-center gap-3 w-full">
-              <span className="text-sm text-slate-400 whitespace-nowrap">Raio: {radius}km</span>
+            <div className="flex w-full flex-1 items-center gap-3">
+              <span className="whitespace-nowrap text-sm text-slate-400">Raio: {radius}km</span>
               <input
                 type="range"
+                aria-label="Raio de busca em quilômetros"
                 min="1"
                 max="50"
                 value={radius}
@@ -135,53 +156,55 @@ export default function JobsList() {
                 className="flex-1 accent-indigo-500"
               />
               <Button variant="ghost" size="sm" onClick={clearLocation} className="text-slate-400 hover:text-white">
-                <X className="h-4 w-4 mr-1" /> Limpar
+                <X className="mr-1 h-4 w-4" /> Limpar
               </Button>
             </div>
           )}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {isLoading ? (
-          <p className="text-slate-400 col-span-full">Procurando vagas...</p>
-        ) : isError ? (
-          <div className="col-span-full text-center py-12 space-y-3">
-            <p className="text-rose-400">Erro ao carregar vagas.</p>
-            <Button variant="outline" onClick={() => refetch()}>Tentar Novamente</Button>
-          </div>
-        ) : !jobs || jobs.length === 0 ? (
-          <div className="col-span-full text-center py-20">
-            <h3 className="text-xl font-medium text-slate-300 mb-2">Nenhuma vaga encontrada</h3>
-            <p className="text-slate-500">Tente ajustar sua busca.</p>
-          </div>
-        ) : (
-          jobs.map((job: any) => (
-            <Card key={job.id} className="bg-slate-900 border-slate-800 hover:border-indigo-500/50 transition-colors">
-              <CardHeader>
-                <CardTitle className="text-xl text-white">{job.title}</CardTitle>
-                <CardDescription className="text-slate-400 line-clamp-2">{job.description}</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex flex-wrap gap-2 text-sm text-slate-300">
-                  <span className="flex items-center bg-slate-800 px-2 py-1 rounded"><MapPin className="mr-1 h-3 w-3" /> {job.location}</span>
-                  <span className="flex items-center bg-slate-800 px-2 py-1 rounded"><Briefcase className="mr-1 h-3 w-3" /> {job.contractType}</span>
-                  {job.paymentAmountCents > 0 && (
-                    <span className="flex items-center bg-slate-800 px-2 py-1 rounded text-emerald-400 font-bold">
-                      {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(job.paymentAmountCents / 100)}
-                    </span>
-                  )}
-                </div>
-                <Link to={`/jobs/${job.id}`} className="block">
-                  <Button className="w-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-[0_0_15px_rgba(79,70,229,0.2)]">
-                    Ver Detalhes
-                  </Button>
-                </Link>
-              </CardContent>
-            </Card>
-          ))
-        )}
-      </div>
+      {isLoading ? (
+        <CardGridSkeleton count={6} />
+      ) : isError ? (
+        <QueryErrorState
+          title="Erro ao carregar vagas"
+          onRetry={() => refetch()}
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {!jobs || jobs.length === 0 ? (
+            <div className="col-span-full py-20 text-center">
+              <h3 className="mb-2 text-xl font-medium text-slate-300">Nenhuma vaga encontrada</h3>
+              <p className="text-slate-500">Tente ajustar sua busca.</p>
+            </div>
+          ) : (
+            jobs.map((job) => (
+              <Card key={job.id} className="border-slate-800 bg-slate-900 transition-colors hover:border-indigo-500/50">
+                <CardHeader>
+                  <CardTitle className="text-xl text-white">{job.title}</CardTitle>
+                  <CardDescription className="line-clamp-2 text-slate-400">{job.description}</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="flex flex-wrap gap-2 text-sm text-slate-300">
+                    <span className="flex items-center rounded bg-slate-800 px-2 py-1"><MapPin className="mr-1 h-3 w-3" /> {job.location}</span>
+                    <span className="flex items-center rounded bg-slate-800 px-2 py-1"><Briefcase className="mr-1 h-3 w-3" /> {job.contractType}</span>
+                    {job.paymentAmountCents > 0 && (
+                      <span className="flex items-center rounded bg-slate-800 px-2 py-1 font-bold text-emerald-400">
+                        {formatCurrency(job.paymentAmountCents)}
+                      </span>
+                    )}
+                  </div>
+                  <Link to={`/jobs/${job.id}`} className="block">
+                    <Button className="w-full bg-indigo-600 text-white shadow-[0_0_15px_rgba(79,70,229,0.2)] hover:bg-indigo-700">
+                      Ver Detalhes
+                    </Button>
+                  </Link>
+                </CardContent>
+              </Card>
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   UseGuards,
   Query,
@@ -14,7 +15,13 @@ import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
 import { Roles } from '../decorators/roles.decorator';
 import { Role } from '../decorators/role.enum';
-import { AccountStatus } from '../infra/prisma/generated/client';
+import {
+  UpdateUserStatusDto,
+  ResolveReportDto,
+  UpdateSettingsDto,
+  CreateAdminDto,
+  UpdateAdminProfileDto,
+} from './dto/admin.dto';
 
 @Controller('admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -44,7 +51,7 @@ export class AdminController {
   @Patch('users/:id/status')
   updateUserStatus(
     @Param('id') id: string,
-    @Body() body: { status: AccountStatus; reason: string },
+    @Body() body: UpdateUserStatusDto,
     @Request() req: any,
   ) {
     return this.adminService.updateUserStatus(
@@ -53,6 +60,11 @@ export class AdminController {
       body.reason,
       req.user.id,
     );
+  }
+
+  @Delete('users/:id/sessions')
+  revokeUserSessions(@Param('id') id: string) {
+    return this.adminService.revokeAccountSessions(id);
   }
 
   @Get('reports')
@@ -67,7 +79,7 @@ export class AdminController {
   @Patch('reports/:id/resolve')
   resolveReport(
     @Param('id') id: string,
-    @Body() body: { status: string; notes?: string },
+    @Body() body: ResolveReportDto,
     @Request() req: any,
   ) {
     return this.adminService.resolveReport(
@@ -84,13 +96,7 @@ export class AdminController {
   }
 
   @Patch('settings')
-  updateSettings(
-    @Body()
-    body: {
-      platformFeePercentage: number;
-      minimumJobPriceCents: number;
-    },
-  ) {
+  updateSettings(@Body() body: UpdateSettingsDto) {
     return this.adminService.updateSettings(
       body.platformFeePercentage,
       body.minimumJobPriceCents,
@@ -98,7 +104,7 @@ export class AdminController {
   }
 
   @Post('admins')
-  createAdmin(@Body() body: { email: string; passwordPlain: string }) {
+  createAdmin(@Body() body: CreateAdminDto) {
     return this.adminService.createAdmin(body.email, body.passwordPlain);
   }
 
@@ -110,7 +116,7 @@ export class AdminController {
   @Patch('me/profile')
   updateProfile(
     @Request() req: any,
-    @Body() body: { name?: string; avatarUrl?: string | null },
+    @Body() body: UpdateAdminProfileDto,
   ) {
     return this.adminService.updateProfile(req.user.id, body);
   }

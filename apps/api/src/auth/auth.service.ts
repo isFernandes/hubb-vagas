@@ -3,6 +3,7 @@ import {
   UnauthorizedException,
   ForbiddenException,
   Inject,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../infra/prisma/prisma.service';
 import { AuthDto } from './dto/auth.dto';
@@ -10,6 +11,7 @@ import * as bcrypt from 'bcrypt';
 import { JwtService } from '@nestjs/jwt';
 import { Redis } from 'ioredis';
 import { randomUUID } from 'crypto';
+import { SessionStoreService } from '../infra/redis/session-store.service';
 
 @Injectable()
 export class AuthService {
@@ -17,6 +19,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     @Inject('REDIS_CLIENT') private readonly redis: Redis,
+    @Optional() private readonly sessionStore?: SessionStoreService,
   ) {}
 
   async login(
@@ -93,36 +96,8 @@ export class AuthService {
   }
 
   async revokeAllUserSessions(userId: string, exceptJti?: string) {
-    const pattern = `user:sessions:${userId}:*`;
-    let keys: string[] = [];
-
-    if (typeof this.redis.scan === 'function') {
-      let cursor = '0';
-      do {
-        const [nextCursor, matchedKeys] = await this.redis.scan(
-          cursor,
-          'MATCH',
-          pattern,
-          'COUNT',
-          100,
-        );
-        cursor = nextCursor;
-        if (matchedKeys && matchedKeys.length > 0) {
-          keys.push(...matchedKeys);
-        }
-      } while (cursor !== '0');
-      keys = Array.from(new Set(keys));
-    } else if (typeof this.redis.keys === 'function') {
-      keys = await this.redis.keys(pattern);
-    }
-
-    const keysToDelete = exceptJti
-      ? keys.filter((key) => key !== `user:sessions:${userId}:${exceptJti}`)
-      : keys;
-
-    if (keysToDelete.length > 0) {
-      await this.redis.del(...keysToDelete);
-    }
+    const store = this.sessionStore ?? new SessionStoreService(this.redis);
+    await store.revokeAllByAccountId(userId, exceptJti);
   }
 
   passwordEncripty(password: string) {

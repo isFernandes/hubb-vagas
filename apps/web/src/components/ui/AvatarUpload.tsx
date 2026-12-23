@@ -46,8 +46,10 @@ export function AvatarUpload({ defaultImage, onImageCompressed }: Props) {
 
   return (
     <div className="flex flex-col items-center gap-3">
-      <div
-        className="w-28 h-28 rounded-full overflow-hidden bg-slate-800/60 flex items-center justify-center border-2 border-dashed border-slate-500 cursor-pointer hover:border-indigo-400 transition-colors"
+      <button
+        type="button"
+        aria-label="Alterar foto de perfil"
+        className="w-28 h-28 rounded-full overflow-hidden bg-slate-800/60 flex items-center justify-center border-2 border-dashed border-slate-500 cursor-pointer hover:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors"
         onClick={() => inputRef.current?.click()}
       >
         {preview ? (
@@ -55,7 +57,7 @@ export function AvatarUpload({ defaultImage, onImageCompressed }: Props) {
         ) : (
           <User className="w-10 h-10 text-slate-400" />
         )}
-      </div>
+      </button>
       <input
         type="file"
         accept="image/*"

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { getApiErrorMessage } from '@/lib/error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -39,16 +40,8 @@ export default function NewJob() {
       toast.success(initialStatus === 'DRAFT' ? 'Rascunho salvo com sucesso!' : 'Vaga publicada com sucesso!');
       navigate('/dashboard');
     },
-    onError: (err: any) => {
-      console.error(err);
-      const message = err?.response?.data?.message;
-      
-      if (Array.isArray(message)) {
-        // Zod validation errors usually come as an array
-        message.forEach((msg: string) => toast.error(msg));
-      } else {
-        toast.error(message || 'Erro inesperado ao criar a vaga.');
-      }
+    onError: (err: unknown) => {
+      toast.error(getApiErrorMessage(err, 'Erro inesperado ao criar a vaga.'));
     }
   });
 

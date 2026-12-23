@@ -1,10 +1,11 @@
-import { Controller, Inject, Logger } from '@nestjs/common';
+import { Controller, Inject, Logger, Optional } from '@nestjs/common';
 import { Ctx, EventPattern, Payload, RmqContext } from '@nestjs/microservices';
 import { UsersRepository } from '../repositories/users.repository';
 import { AccountsRepository } from '../repositories/accounts.repository';
 import { AccountStatus } from '../infra/prisma/generated/client';
 import { Redis } from 'ioredis';
 import { ackMessage, nackMessage } from '../infra/messaging/rmq-ack.util';
+import { SessionStoreService } from '../infra/redis/session-store.service';
 
 @Controller()
 export class LgpdDeletionWorker {
@@ -14,35 +15,12 @@ export class LgpdDeletionWorker {
     private readonly usersRepository: UsersRepository,
     private readonly accountsRepository: AccountsRepository,
     @Inject('REDIS_CLIENT') private readonly redis: Redis,
+    @Optional() private readonly sessionStore?: SessionStoreService,
   ) {}
 
   private async revokeUserSessions(accountId: string) {
-    const pattern = `user:sessions:${accountId}:*`;
-    let keys: string[] = [];
-
-    if (typeof this.redis.scan === 'function') {
-      let cursor = '0';
-      do {
-        const [nextCursor, matchedKeys] = await this.redis.scan(
-          cursor,
-          'MATCH',
-          pattern,
-          'COUNT',
-          100,
-        );
-        cursor = nextCursor;
-        if (matchedKeys?.length) {
-          keys.push(...matchedKeys);
-        }
-      } while (cursor !== '0');
-      keys = Array.from(new Set(keys));
-    } else if (typeof this.redis.keys === 'function') {
-      keys = await this.redis.keys(pattern);
-    }
-
-    if (keys.length > 0) {
-      await this.redis.del(...keys);
-    }
+    const store = this.sessionStore ?? new SessionStoreService(this.redis);
+    await store.revokeAllByAccountId(accountId);
   }
 
   @EventPattern('user_deletion_requested')

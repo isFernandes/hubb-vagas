@@ -15,7 +15,8 @@ export const updateUserProfileSchema = z.object({
           message: 'CPF inválido',
         });
       }
-    }),
+    })
+    .transform((v) => (v ? v.replace(/\D/g, '') : v)),
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
   avatarUrl: z

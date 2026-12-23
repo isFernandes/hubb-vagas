@@ -79,4 +79,16 @@ describe('AdminController', () => {
       expect(result).toEqual(mockResult);
     });
   });
+
+  describe('revokeUserSessions', () => {
+    it('should delegate to adminService.revokeAccountSessions', async () => {
+      const mockResult = { message: 'Sessões revogadas com sucesso.', revokedCount: 2 };
+      service.revokeAccountSessions = jest.fn().mockResolvedValue(mockResult);
+
+      const result = await controller.revokeUserSessions('acc-1');
+
+      expect(service.revokeAccountSessions).toHaveBeenCalledWith('acc-1');
+      expect(result).toEqual(mockResult);
+    });
+  });
 });

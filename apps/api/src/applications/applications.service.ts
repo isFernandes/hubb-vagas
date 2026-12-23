@@ -3,6 +3,7 @@ import {
   BadRequestException,
   NotFoundException,
   Inject,
+  Logger,
   Optional,
 } from '@nestjs/common';
 import { TracerService } from '@nestjs/observe';
@@ -19,6 +20,8 @@ import { ForbiddenException } from '@nestjs/common';
 
 @Injectable()
 export class ApplicationsService {
+  private readonly logger = new Logger(ApplicationsService.name);
+
   constructor(
     private readonly applicationsRepository: ApplicationsRepository,
     private readonly jobsRepository: JobsRepository,
@@ -112,9 +115,9 @@ export class ApplicationsService {
       try {
         await this.redis.del(`job:detail:${jobId}`);
       } catch (e) {
-        console.error(
+        this.logger.error(
           `[Redis Error] Failed to invalidate cache for job:detail:${jobId}`,
-          e,
+          (e as Error)?.stack,
         );
       }
 
@@ -211,68 +214,75 @@ export class ApplicationsService {
 
     const wasApproved = application.status === 'APPROVED';
 
-    // Persist penalty as a Review so future review recalculations never wipe it out
-    if (wasApproved && application.job.executionDate) {
-      const now = Date.now();
-      const executionTime = new Date(application.job.executionDate).getTime();
-      const hoursDiff = (executionTime - now) / (1000 * 60 * 60);
+    const runTransaction =
+      typeof (this.prisma as any).$transaction === 'function'
+        ? (fn: (tx: any) => Promise<any>) => this.prisma.$transaction(fn)
+        : (fn: (tx: any) => Promise<any>) => fn(this.prisma);
 
-      if (hoursDiff < 24) {
-        const penaltyComment =
-          hoursDiff <= 0
-            ? 'Penalidade automática: cancelamento após início do serviço'
-            : 'Penalidade automática: cancelamento em cima da hora (<24h)';
+    const updated = await runTransaction(async (tx: any) => {
+      // Persist penalty as a Review so future review recalculations never wipe it out
+      if (wasApproved && application.job.executionDate) {
+        const now = Date.now();
+        const executionTime = new Date(application.job.executionDate).getTime();
+        const hoursDiff = (executionTime - now) / (1000 * 60 * 60);
 
-        if (typeof this.prisma.review?.upsert === 'function') {
-          await this.prisma.review.upsert({
-            where: {
-              applicationId_direction: {
+        if (hoursDiff < 24) {
+          const penaltyComment =
+            hoursDiff <= 0
+              ? 'Penalidade automática: cancelamento após início do serviço'
+              : 'Penalidade automática: cancelamento em cima da hora (<24h)';
+
+          if (typeof tx.review?.upsert === 'function') {
+            await tx.review.upsert({
+              where: {
+                applicationId_direction: {
+                  applicationId,
+                  direction: 'COMPANY_TO_USER',
+                },
+              },
+              update: { rating: 1, comment: penaltyComment },
+              create: {
                 applicationId,
                 direction: 'COMPANY_TO_USER',
+                rating: 1,
+                comment: penaltyComment,
               },
-            },
-            update: { rating: 1, comment: penaltyComment },
-            create: {
-              applicationId,
-              direction: 'COMPANY_TO_USER',
-              rating: 1,
-              comment: penaltyComment,
-            },
-          });
+            });
 
-          const agg = await this.prisma.review.aggregate({
-            where: {
-              direction: 'COMPANY_TO_USER',
-              application: { userId },
-            },
-            _avg: { rating: true },
-            _count: { rating: true },
-          });
+            const agg = await tx.review.aggregate({
+              where: {
+                direction: 'COMPANY_TO_USER',
+                application: { userId },
+              },
+              _avg: { rating: true },
+              _count: { rating: true },
+            });
 
-          await this.prisma.user.update({
-            where: { id: userId },
-            data: {
-              averageRating: agg._avg.rating || 0,
-              reviewCount: agg._count.rating || 0,
-            },
-          });
-        } else {
-          const penalty = hoursDiff < 5 ? 1.5 : 1.0;
-          const newRating = Math.max(
-            0,
-            application.user.averageRating - penalty,
-          );
-          await this.prisma.user.update({
-            where: { id: userId },
-            data: { averageRating: newRating },
-          });
+            await tx.user.update({
+              where: { id: userId },
+              data: {
+                averageRating: agg._avg.rating || 0,
+                reviewCount: agg._count.rating || 0,
+              },
+            });
+          } else {
+            const penalty = hoursDiff < 5 ? 1.5 : 1.0;
+            const newRating = Math.max(
+              0,
+              application.user.averageRating - penalty,
+            );
+            await tx.user.update({
+              where: { id: userId },
+              data: { averageRating: newRating },
+            });
+          }
         }
       }
-    }
 
-    const updated = await this.prisma.application.update({
-      where: { id: applicationId },
-      data: { status: 'CANCELLED' },
+      return tx.application.update({
+        where: { id: applicationId },
+        data: { status: 'CANCELLED' },
+      });
     });
 
     if (wasApproved) {
@@ -293,9 +303,9 @@ export class ApplicationsService {
         await this.redis.incr('job:list:version');
       }
     } catch (e) {
-      console.error(
+      this.logger.error(
         `[Redis Error] Failed to invalidate cache for job:detail:${application.jobId}`,
-        e,
+        (e as Error)?.stack,
       );
     }
 

@@ -25,7 +25,10 @@ export const CreateAccountSchema = z
     // User profile fields
     bio: z.string().optional(),
     // Company profile fields
-    cnpj: z.string().optional(),
+    cnpj: z
+      .string()
+      .optional()
+      .transform((v) => (v ? v.replace(/\D/g, '') : v)),
     contact: z.string().optional(),
 
     cpf: z
@@ -38,7 +41,8 @@ export const CreateAccountSchema = z
             message: 'CPF inválido',
           });
         }
-      }),
+      })
+      .transform((v) => (v ? v.replace(/\D/g, '') : v)),
   })
   .superRefine((data, ctx) => {
     if (data.role === 'USER' && !data.cpf) {

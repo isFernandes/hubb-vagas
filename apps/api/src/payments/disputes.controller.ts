@@ -13,6 +13,7 @@ import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
 import { Roles } from '../decorators/roles.decorator';
 import { Role } from '../decorators/role.enum';
+import { CreateDisputeDto, ResolveDisputeDto } from './dto/disputes.dto';
 
 @Controller()
 export class DisputesController {
@@ -38,13 +39,12 @@ export class DisputesController {
   @Roles(Role.Company)
   async createDispute(
     @Request() req: any,
-    @Body('transactionId') transactionId: string,
-    @Body('reason') reason: string,
+    @Body() body: CreateDisputeDto,
   ) {
     const companyAccountId = req.user.id;
     return this.disputesService.createDispute(
-      transactionId,
-      reason,
+      body.transactionId,
+      body.reason,
       companyAccountId,
     );
   }
@@ -55,9 +55,9 @@ export class DisputesController {
   async resolveDispute(
     @Request() req: any,
     @Param('id') id: string,
-    @Body('action') action: 'REFUND' | 'RELEASE',
+    @Body() body: ResolveDisputeDto,
   ) {
     const adminId = req.user.id;
-    return this.disputesService.resolveDispute(id, action, adminId);
+    return this.disputesService.resolveDispute(id, body.action, adminId);
   }
 }

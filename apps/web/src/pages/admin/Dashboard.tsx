@@ -14,6 +14,20 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
+import { QueryErrorState } from '@/components/QueryErrorState';
+import { TableSkeleton } from '@/components/Skeletons';
+import { StatusBadge } from '@/components/StatusBadge';
+import { getTransactionStatus } from '@/lib/status';
+import { formatCurrency, formatDate } from '@/lib/formatters';
+
+interface RecentTransaction {
+  id: string;
+  jobTitle: string;
+  createdAt: string;
+  amountCents: number;
+  feeCents: number;
+  status: string;
+}
 
 export default function AdminDashboard() {
   const { data, isLoading, isError, refetch } = useQuery({
@@ -32,97 +46,96 @@ export default function AdminDashboard() {
 
   if (isLoading) {
     return (
-      <div className="p-8 space-y-4">
-        <div className="h-8 bg-gray-200 rounded w-1/4 animate-pulse"></div>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-24 bg-gray-200 rounded animate-pulse"></div>
+      <div className="space-y-6" role="status" aria-label="Carregando">
+        <div className="h-8 w-1/4 animate-pulse rounded bg-slate-800" />
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3 lg:grid-cols-6">
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} className="h-24 animate-pulse rounded-xl border border-slate-800 bg-slate-900" />
           ))}
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="h-64 bg-gray-200 rounded animate-pulse"></div>
-          <div className="h-64 bg-gray-200 rounded animate-pulse"></div>
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <div className="h-64 animate-pulse rounded-xl border border-slate-800 bg-slate-900" />
+          <div className="h-64 animate-pulse rounded-xl border border-slate-800 bg-slate-900" />
         </div>
+        <TableSkeleton rows={4} columns={6} />
       </div>
     );
   }
 
   if (isError) {
     return (
-      <div className="p-8">
-        <p className="text-red-500 mb-4">Erro ao carregar as métricas do painel.</p>
-        <button
-          onClick={() => refetch()}
-          className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
-        >
-          Tentar Novamente
-        </button>
-      </div>
+      <QueryErrorState
+        title="Erro ao carregar as métricas do painel"
+        onRetry={() => refetch()}
+      />
     );
   }
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-gray-800">Painel</h1>
+      <h1 className="text-2xl font-bold text-slate-100">Painel</h1>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4">
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-100">
-          <h2 className="text-gray-500 text-sm font-medium">Total de Usuários</h2>
-          <p className="text-3xl font-bold text-gray-900 mt-2">{data?.totalUsers || 0}</p>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3 lg:grid-cols-6">
+        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <h2 className="text-sm font-medium text-slate-400">Total de Usuários</h2>
+          <p className="mt-2 text-3xl font-bold text-slate-100">{data?.totalUsers || 0}</p>
         </div>
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-100">
-          <h2 className="text-gray-500 text-sm font-medium">Empresas</h2>
-          <p className="text-3xl font-bold text-gray-900 mt-2">{data?.totalCompanies || 0}</p>
+        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <h2 className="text-sm font-medium text-slate-400">Empresas</h2>
+          <p className="mt-2 text-3xl font-bold text-slate-100">{data?.totalCompanies || 0}</p>
         </div>
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-100">
-          <h2 className="text-gray-500 text-sm font-medium">Total de Vagas</h2>
-          <p className="text-3xl font-bold text-gray-900 mt-2">{data?.totalJobs || 0}</p>
+        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <h2 className="text-sm font-medium text-slate-400">Total de Vagas</h2>
+          <p className="mt-2 text-3xl font-bold text-slate-100">{data?.totalJobs || 0}</p>
         </div>
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-100">
-          <h2 className="text-gray-500 text-sm font-medium">Candidaturas</h2>
-          <p className="text-3xl font-bold text-gray-900 mt-2">{data?.totalApplications || 0}</p>
+        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <h2 className="text-sm font-medium text-slate-400">Candidaturas</h2>
+          <p className="mt-2 text-3xl font-bold text-slate-100">{data?.totalApplications || 0}</p>
         </div>
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-100">
-          <h2 className="text-gray-500 text-sm font-medium">GMV</h2>
-          <p className="text-3xl font-bold text-gray-900 mt-2">
-            {((data?.totalGmvCents ?? 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <h2 className="text-sm font-medium text-slate-400">GMV</h2>
+          <p className="mt-2 text-3xl font-bold text-slate-100">
+            {formatCurrency(data?.totalGmvCents)}
           </p>
         </div>
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-green-100">
-          <h2 className="text-green-600 text-sm font-bold">Receita (Taxas)</h2>
-          <p className="text-3xl font-bold text-green-700 mt-2">
-            {((data?.totalFeeRevenueCents ?? 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+        <div className="rounded-xl border border-emerald-500/30 bg-slate-900 p-4">
+          <h2 className="text-sm font-bold text-emerald-400">Receita (Taxas)</h2>
+          <p className="mt-2 text-3xl font-bold text-emerald-300">
+            {formatCurrency(data?.totalFeeRevenueCents)}
           </p>
         </div>
       </div>
 
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-100">
-          <h2 className="text-gray-700 font-bold mb-6">Usuários ao longo do tempo</h2>
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <h2 className="mb-6 font-bold text-slate-200">Usuários ao longo do tempo</h2>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data?.usersOverTime || []}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} />
-                <YAxis axisLine={false} tickLine={false} />
-                <Tooltip />
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                <XAxis dataKey="name" stroke="#94a3b8" axisLine={false} tickLine={false} />
+                <YAxis stroke="#94a3b8" axisLine={false} tickLine={false} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#f1f5f9' }}
+                />
                 <Legend />
-                <Line type="monotone" dataKey="count" name="Usuários" stroke="#4F46E5" strokeWidth={2} dot={{ r: 4 }} activeDot={{ r: 6 }} />
+                <Line type="monotone" dataKey="count" name="Usuários" stroke="#6366f1" strokeWidth={2} dot={{ r: 4 }} activeDot={{ r: 6 }} />
               </LineChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-100">
-          <h2 className="text-gray-700 font-bold mb-6">Vagas ao longo do tempo</h2>
+        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <h2 className="mb-6 font-bold text-slate-200">Vagas ao longo do tempo</h2>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data?.jobsOverTime || []}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} />
-                <YAxis axisLine={false} tickLine={false} />
-                <Tooltip />
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                <XAxis dataKey="name" stroke="#94a3b8" axisLine={false} tickLine={false} />
+                <YAxis stroke="#94a3b8" axisLine={false} tickLine={false} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#f1f5f9' }}
+                />
                 <Legend />
                 <Bar dataKey="count" name="Vagas" fill="#10B981" radius={[4, 4, 0, 0]} />
               </BarChart>
@@ -131,48 +144,43 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-      <div className="bg-white rounded-lg shadow-sm border border-gray-100 overflow-hidden mt-6">
-        <div className="p-4 border-b border-gray-200">
-          <h2 className="text-lg font-bold text-gray-800">Transações Recentes</h2>
+      <div className="mt-6 overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
+        <div className="border-b border-slate-800 p-4">
+          <h2 className="text-lg font-bold text-slate-100">Transações Recentes</h2>
         </div>
-        <table className="min-w-full divide-y divide-gray-200">
-          <thead className="bg-gray-50">
-            <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">ID</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Vaga</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Data</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Valor</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Taxa</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-            </tr>
-          </thead>
-          <tbody className="bg-white divide-y divide-gray-200">
-            {data?.recentTransactions?.map((tx: any) => (
-              <tr key={tx.id}>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{tx.id.substring(0, 8)}...</td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{tx.jobTitle}</td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{new Date(tx.createdAt).toLocaleDateString('pt-BR')}</td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{(tx.amountCents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-green-600">{(tx.feeCents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td>
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <span className={`px-2 py-1 text-xs rounded-full font-medium ${
-                    tx.status === 'APPROVED' ? 'bg-green-100 text-green-800' :
-                    tx.status === 'DISPUTED' ? 'bg-red-100 text-red-800' :
-                    tx.status === 'REFUNDED' ? 'bg-gray-100 text-gray-800' :
-                    'bg-yellow-100 text-yellow-800'
-                  }`}>
-                    {tx.status}
-                  </span>
-                </td>
-              </tr>
-            ))}
-            {(!data?.recentTransactions || data.recentTransactions.length === 0) && (
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-800">
+            <thead className="bg-slate-950/60">
               <tr>
-                <td colSpan={6} className="px-6 py-8 text-center text-gray-500">Nenhuma transação encontrada.</td>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">ID</th>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Vaga</th>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Data</th>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Valor</th>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Taxa</th>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Status</th>
               </tr>
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-800 bg-slate-900">
+              {data?.recentTransactions?.map((tx: RecentTransaction) => (
+                <tr key={tx.id} className="hover:bg-slate-800/50">
+                  <td className="whitespace-nowrap px-6 py-4 text-sm text-slate-400">{tx.id.substring(0, 8)}...</td>
+                  <td className="whitespace-nowrap px-6 py-4 text-sm text-slate-100">{tx.jobTitle}</td>
+                  <td className="whitespace-nowrap px-6 py-4 text-sm text-slate-400">{formatDate(tx.createdAt)}</td>
+                  <td className="whitespace-nowrap px-6 py-4 text-sm text-slate-100">{formatCurrency(tx.amountCents)}</td>
+                  <td className="whitespace-nowrap px-6 py-4 text-sm text-emerald-400">{formatCurrency(tx.feeCents)}</td>
+                  <td className="whitespace-nowrap px-6 py-4">
+                    <StatusBadge meta={getTransactionStatus(tx.status)} />
+                  </td>
+                </tr>
+              ))}
+              {(!data?.recentTransactions || data.recentTransactions.length === 0) && (
+                <tr>
+                  <td colSpan={6} className="px-6 py-8 text-center text-slate-400">Nenhuma transação encontrada.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

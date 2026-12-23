@@ -8,10 +8,13 @@ import {
   Delete,
   UseGuards,
   Request,
+  Query,
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { AccountsService } from './accounts.service';
+import { CnpjValidationService } from './cnpj-validation.service';
 import { CreateAccountDto } from './dto/create-account.dto';
 import { UpdateAccountDto } from './dto/update-account.dto';
 import {
@@ -26,31 +29,16 @@ import { ZodValidationPipe } from '../infra/pipes/zod-validation.pipe';
 
 @Controller('accounts')
 export class AccountsController {
-  constructor(private readonly accountsService: AccountsService) {}
+  constructor(
+    private readonly accountsService: AccountsService,
+    private readonly cnpjValidationService: CnpjValidationService,
+  ) {}
 
   @Post()
+  @Throttle({ default: { ttl: 60000, limit: 10 } })
   async create(@Body() createAccountDto: CreateAccountDto) {
     if (createAccountDto.role === 'COMPANY' && createAccountDto.cnpj) {
-      const cleanCnpj = createAccountDto.cnpj.replace(/\D/g, '');
-      try {
-        const res = await fetch(
-          `https://brasilapi.com.br/api/cnpj/v1/${cleanCnpj}`,
-          {
-            headers: { 'User-Agent': 'HubbVagas/1.0' },
-            signal: AbortSignal.timeout(5000),
-          },
-        );
-        if (!res.ok) {
-          throw new BadRequestException(
-            'CNPJ inválido ou inexistente na Receita Federal',
-          );
-        }
-      } catch (error) {
-        if (error instanceof BadRequestException) throw error;
-        throw new BadRequestException(
-          'Falha ao consultar CNPJ. Tente novamente mais tarde.',
-        );
-      }
+      await this.cnpjValidationService.validate(createAccountDto.cnpj);
     }
     return this.accountsService.create(createAccountDto);
   }
@@ -58,8 +46,8 @@ export class AccountsController {
   @Get()
   @Roles(Role.Admin)
   @UseGuards(JwtAuthGuard, RolesGuard)
-  findAll() {
-    return this.accountsService.findAll();
+  findAll(@Query('page') page?: string, @Query('limit') limit?: string) {
+    return this.accountsService.findAll(page, limit);
   }
 
   @Get('me')
@@ -96,6 +84,11 @@ export class AccountsController {
   ) {
     if (req.user.role !== Role.Admin && req.user.id !== id) {
       throw new ForbiddenException('Acesso negado');
+    }
+    if (req.user.role !== Role.Admin && updateAccountDto.password) {
+      throw new BadRequestException(
+        'Use PATCH /accounts/me/password para alterar sua senha.',
+      );
     }
     return this.accountsService.update(id, updateAccountDto);
   }

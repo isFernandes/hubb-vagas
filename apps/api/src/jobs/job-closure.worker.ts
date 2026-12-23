@@ -44,6 +44,33 @@ export class JobClosureWorker {
     }
   }
 
+  private async requeueWithBackoff(context?: RmqContext, reason?: string) {
+    const rawMsg = context?.getMessage?.() as
+      | { properties?: { headers?: Record<string, unknown> } }
+      | undefined;
+    const retryCount = Number(
+      rawMsg?.properties?.headers?.['x-retry-count'] ?? 0,
+    );
+
+    if (retryCount >= 5) {
+      this.logger.error(
+        `[JobClosureWorker] Max lock retries reached (${retryCount}). Sending to DLQ. ${reason || ''}`,
+      );
+      nackMessage(context, false);
+      return;
+    }
+
+    if (!process.env.VITEST) {
+      const delayMs = 400 + Math.floor(Math.random() * 400);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+
+    this.logger.warn(
+      `[JobClosureWorker] ${reason || 'Lock contention'}. Requeuing (attempt ${retryCount + 1}).`,
+    );
+    nackMessage(context, true);
+  }
+
   @EventPattern('application_approved')
   async handleApplicationApproved(
     @Payload() data: { jobId: string; appId: string; companyId: string },
@@ -60,10 +87,7 @@ export class JobClosureWorker {
           description: 'Redis distributed lock contentions while closing jobs',
         })
         .increment();
-      this.logger.warn(
-        `[JobClosureWorker] Job ${jobId} is already locked. Requeuing.`,
-      );
-      nackMessage(context, true);
+      await this.requeueWithBackoff(context, `Job ${jobId} is already locked`);
       return;
     }
 
@@ -112,10 +136,10 @@ export class JobClosureWorker {
             description: 'Redis distributed lock contentions while closing jobs',
           })
           .increment();
-        this.logger.warn(
-          `[JobClosureWorker] User ${targetApp.userId} is currently locked. Requeuing.`,
+        await this.requeueWithBackoff(
+          context,
+          `User ${targetApp.userId} is currently locked`,
         );
-        nackMessage(context, true);
         return;
       }
 
@@ -154,14 +178,25 @@ export class JobClosureWorker {
             where: { id: appId },
             data: { status: 'REJECTED' },
           });
+          if (typeof this.prisma.transaction?.updateMany === 'function') {
+            await this.prisma.transaction.updateMany({
+              where: { jobId, applicationId: appId, status: 'APPROVED' },
+              data: { status: 'DISPUTED' },
+            });
+          }
+          this.client.emit('application_conflict_refund_required', {
+            jobId,
+            appId,
+            companyId: data.companyId,
+          });
           this.tracer
             ?.counter('hubb.applications.conflict_rejected', {
               description: 'Applications rejected due to schedule conflict',
             })
             .increment();
           await this.invalidateCaches(jobId);
-          this.logger.log(
-            `[JobClosureWorker] Application ${appId} was rejected due to an overlapping APPROVED job.`,
+          this.logger.warn(
+            `[JobClosureWorker] Application ${appId} was rejected due to an overlapping APPROVED job. Transaction flagged DISPUTED for refund review.`,
           );
           ackMessage(context);
           return;

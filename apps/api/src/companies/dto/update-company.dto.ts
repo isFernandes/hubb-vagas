@@ -14,7 +14,8 @@ export const updateCompanyProfileSchema = z.object({
           message: 'CNPJ deve conter 14 dígitos',
         });
       }
-    }),
+    })
+    .transform((v) => (v ? v.replace(/\D/g, '') : v)),
   avatarUrl: z
     .string()
     .max(500000, 'Avatar image is too large')

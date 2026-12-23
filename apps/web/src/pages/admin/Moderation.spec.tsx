@@ -40,7 +40,7 @@ describe('AdminModeration Page', () => {
 
     await waitFor(() => {
       expect(screen.getByText('user@test.com')).toBeInTheDocument();
-      expect(screen.getByText(/FAKE JOB/i)).toBeInTheDocument();
+      expect(screen.getByText(/Vaga falsa/i)).toBeInTheDocument();
     });
   });
 });

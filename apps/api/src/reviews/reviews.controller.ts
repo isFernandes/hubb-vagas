@@ -12,6 +12,7 @@ import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
 import { Roles } from '../decorators/roles.decorator';
 import { Role } from '../decorators/role.enum';
+import { SubmitReviewDto } from './dto/submit-review.dto';
 
 @Controller('reviews')
 export class ReviewsController {
@@ -22,7 +23,7 @@ export class ReviewsController {
   @Post('application/:applicationId')
   async submitReview(
     @Param('applicationId') applicationId: string,
-    @Body() body: { rating: number; comment?: string },
+    @Body() body: SubmitReviewDto,
     @Request() req,
   ) {
     const role = req.user.role;

@@ -92,10 +92,10 @@ describe('AdminService', () => {
         create: expect.objectContaining({ rating: 1 }),
       }),
     );
-    expect(rmqClient.emit).toHaveBeenCalledWith('review_created', {
-      applicationId: 'app-1',
-      direction: 'COMPANY_TO_USER',
-    });
+    expect(rmqClient.emit).not.toHaveBeenCalledWith(
+      'review_created',
+      expect.anything(),
+    );
     expect(standbyPromotionService.promoteNextStandby).toHaveBeenCalledWith(
       'job-1',
     );

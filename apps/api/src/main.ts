@@ -21,7 +21,9 @@ async function bootstrap() {
   app.enableCors({
     origin: process.env.FRONTEND_URL
       ? process.env.FRONTEND_URL.split(',').map((o) => o.trim())
-      : true,
+      : process.env.NODE_ENV === 'production'
+        ? false
+        : ['http://localhost:5173'],
     credentials: true,
   });
   app.enableShutdownHooks();

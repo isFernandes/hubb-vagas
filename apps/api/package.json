@@ -21,7 +21,8 @@
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "migrate:dev": "prisma migrate dev",
-    "migrate:deploy": "prisma migrate deploy"
+    "migrate:deploy": "prisma migrate deploy",
+    "seed": "nest build && node dist/src/infra/prisma/seed.js"
   },
   "dependencies": {
     "@nestjs-modules/mailer": "^2.3.7",
